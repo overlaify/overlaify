@@ -23,7 +23,7 @@ The spec has three parts:
 | A short overlay name in `<title>`. | `title_missing` (warning) |
 | At most 80 KB (80,000 bytes), so that Studio can still edit it. | `too_large` |
 | All CSS and JS inline. The one `<script src>` allowed is the SDK, `https://www.overlaify.com/sdk/v1/overlaify.js` (or `/sdk/v1/overlaify.js`), so the file also runs on its own; Overlaify replaces it with its own copy when hosting. | `external_script` |
-| No external files: stylesheets, images, audio, video, iframes, CSS `url()`/`@import`. The only hosts allowed are Google Fonts (`fonts.googleapis.com`, `fonts.gstatic.com`) and Twitch emotes (`static-cdn.jtvnw.net`). Use `data:` URLs, inline SVG, canvas or emoji instead. | `external_resource` |
+| No external files: stylesheets, images, audio, video, iframes, CSS `url()`/`@import`. The only hosts allowed are Google Fonts (`fonts.googleapis.com`, `fonts.gstatic.com`) and Twitch emotes (`static-cdn.jtvnw.net`). Images uploaded in Studio are allowed too, at their `https://www.overlaify.com/api/asset/<user>/<id>` URL. Use `data:` URLs, inline SVG, canvas or emoji for anything else. | `external_resource` |
 | No `<iframe>`, `<object>` or `<embed>`. | `embedded_frame` |
 | Other URLs in the code (outside tags) point only at those hosts. | `external_url` (warning) |
 | No network calls (`fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`): events come from the SDK. | `network_access` (warning) |
@@ -75,7 +75,9 @@ spec version.
 
 Every event has `type`, `id`, `timestamp`, `platform` (`'twitch'`), `user` (login), `userId` (`''` when
 unknown), `name` (display name), `color` (hex or `null`) and `simulated` (boolean). Simulated events look like
-Twitch events.
+Twitch events. `timestamp` is when the platform sent it (Twitch's own send time), so it is the same in every
+running copy; a key pressed on the control page has the live room's time. Platform events and pressed keys also
+carry `key`, the same in every copy, so a store never runs one twice.
 
 | Type | Extra fields |
 |---|---|
@@ -142,6 +144,8 @@ Overlaify.on('fx:bump', () => Overlaify.chime('pop'));
   `Overlaify.now()` is the event's time, `Overlaify.random()` is seeded and saved with the state, and
   `Overlaify.fx()` fires once the change is applied. That way the same events give the same state wherever
   they run. Outside handlers, as in `render`, `now()` and `random()` are the local clock and plain randomness.
+  The validator warns (`store_impure`) about `Math.random()`, `Date.now()`, `new Date()` and `performance.now()`
+  inside the `Overlaify.store(…)` call.
 - Keep the state plain JSON (objects, arrays, numbers, strings, booleans). Store times as absolute
   timestamps (`endsAt`) and draw countdowns from `endsAt - Overlaify.now()`.
 - Things that happen later are timers, not `setTimeout`: `Overlaify.after(ms, name, data)` in a handler runs
@@ -152,6 +156,31 @@ Overlaify.on('fx:bump', () => Overlaify.chime('pop'));
 - `store` also has `getState()`, `subscribe(fn)` (no first call), `actions`, `dispatch(name, value)` and
   `reset()` (back to the starting state).
 - One store per overlay. Overlays that don't call `Overlaify.store` work as before.
+- **Status for the control page** (optional): `status: s => …` next to `actions` and `timers` returns any JSON
+  value, which the streamer sees on the overlay's live control page: the current round, the answer, a
+  leaderboard. It runs on a copy of the state after every change, stays pure like a handler, and is sent only
+  when it changes, at most once a second. `null` (or `undefined`) shows nothing.
+
+  The page draws it by its shape, as text: an object as named lines (its keys are the labels), an array of
+  arrays or of flat objects as a table (an object's keys are the column heads), other arrays as a list, and plain
+  values as text (`null` as —, booleans as Yes / No). The only limits are 8,000 characters of JSON and 16 levels
+  of nesting; a bigger status is not sent (the console says so). Only people who may control the overlay see it,
+  so it may show what the stream must not, such as the answer.
+
+  ```js
+  status: s => ({
+    round: s.round,
+    answer: s.word,
+    leaderboard: s.top.map((p, i) => ({ rank: i + 1, name: p.name, wins: p.wins }))
+  })
+  ```
+- **Several copies, one state.** The same overlay can run in more than one place: two scenes in OBS, a browser
+  tab, the mirror on its control page. One copy leads: the first in OBS, else the first to connect. While
+  anything follows it, the leader sends its whole state (seed and timers included) through the live room, when
+  it changes (at most twice a second) and every 15 seconds; the others take it over. They still run every
+  event and key themselves, so alerts play at once in each, and the leader's state corrects any difference. Only
+  the leader's status reaches the control page. A state over 32,000 characters of JSON is not sent (the console
+  says so); copies then run on their own. Nothing about the state is kept on the server.
 - Today the state is saved in `localStorage` where the page has it (`overlaify dev`, a local file) and kept in
   memory on hosted overlays. Saving on Overlaify itself is planned; overlays need no changes for it.
 

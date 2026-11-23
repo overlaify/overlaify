@@ -61,6 +61,7 @@
       display: bits.toLocaleString('en-US') + (bits === 1 ? ' bit' : ' bits')
     });
     delete tip.bits;
+    if (d.key) tip.key = d.key + ':tip';
     return { cheer: emit('cheer', d), tip: emit('tip', tip, { wildcard: false }) };
   }
 
@@ -196,6 +197,9 @@
     store: function (def) {
       if (store) throw new Error('[overlaify] Overlaify.store can only be called once');
       store = makeStore(def || {});
+      if (store.status) { store.api.subscribe(function () { reportStatus(); }); reportStatus(); }
+      store.api.subscribe(function () { reportState(); });
+      if (frameState) { store._adopt(frameState); frameState = null; }
       return store.api;
     },
 
@@ -229,15 +233,17 @@
   //     state: () => ({ … }),             the starting state (may read Overlaify.param)
   //     actions: { add(s, value, ev) },   one per manifest action
   //     events:  { chat(s, ev), '*'(s, ev) },  platform events; '*' gets those without their own handler
-  //     timers:  { roundEnd(s, data) }    run by Overlaify.after(ms, 'roundEnd', data)
+  //     timers:  { roundEnd(s, data) },   run by Overlaify.after(ms, 'roundEnd', data)
+  //     status:  s => ({ … })            optional: any JSON its live control pages show
   //   })
   // Handlers change `s` in place (or return a new state) and stay pure, so the same events give the same
   // state wherever they run: no DOM, and Overlaify.now() / random() instead of Date.now() / Math.random().
   // Effects are declared with Overlaify.fx(name, data) and fire after the change. A handler that throws
   // changes nothing. store.render(fn) calls fn(state, prev) now and after every change.
   //
-  // Saved between loads in window.OVERLAIFY_STATE (injected by the host) or localStorage; previews,
-  // test mode and sandboxed pages without storage keep it in memory only.
+  // Saved between loads in window.OVERLAIFY_STATE (injected by the host) or localStorage, per overlay by
+  // its file under `overlaify dev` and its <title> elsewhere; previews, test mode and sandboxed pages
+  // without storage keep it in memory only.
   var store = null;
   var run = null; // the handler run in progress: { now, meta, fx }
 
@@ -259,7 +265,12 @@
   }
 
   function stateBackend() {
-    var key = 'overlaify:state:' + ((window.OVERLAIFY_LIVE && window.OVERLAIFY_LIVE.room) || location.pathname) + ':' + O.channel;
+    // Every `overlaify dev` overlay is room "local" on one path, so the host names the overlay (its file);
+    // elsewhere the title tells apart overlays that share a path.
+    var live = window.OVERLAIFY_LIVE || {};
+    var shared = 'overlaify:state:' + (live.room || location.pathname) + ':' + O.channel;
+    var id = live.overlay || String(document.title || '').trim();
+    var key = id ? shared + ':' + id : shared;
     var memory = { load: function () { return window.OVERLAIFY_STATE || null; }, save: function () {} };
     if (inFrame || O.isTest) return { load: function () { return null; }, save: function () {} };
     try {
@@ -267,8 +278,19 @@
       localStorage.removeItem(key + ':probe');
     } catch (e) { return memory; } // sandboxed /o/:id: no storage yet
     return {
-      load: function () {
-        try { return JSON.parse(localStorage.getItem(key)) || window.OVERLAIFY_STATE || null; } catch (e) { return null; }
+      // A save from before titles were in the key could be any overlay's, so it moves here only if it fits.
+      load: function (fits) {
+        try {
+          var own = JSON.parse(localStorage.getItem(key));
+          if (own) return own;
+          var old = key === shared ? null : JSON.parse(localStorage.getItem(shared));
+          if (old && fits(old)) {
+            localStorage.setItem(key, JSON.stringify(old));
+            localStorage.removeItem(shared);
+            return old;
+          }
+          return window.OVERLAIFY_STATE || null;
+        } catch (e) { return null; }
       },
       save: function (snap) {
         try { localStorage.setItem(key, JSON.stringify(snap)); } catch (e) { /* full or blocked */ }
@@ -283,6 +305,7 @@
     var subs = [];
     var timer = null, saveTimer = null;
     var data, meta;
+    var changedAt = 0, adopted = false; // when this copy last changed its state itself; whether it ever followed one
 
     // The handler for an input, or null. '*' only gets what reaches Overlaify.on('*') (bits once, as cheer).
     function handlerFor(type, wildcard) {
@@ -305,7 +328,10 @@
       return { data: clone(init === undefined ? {} : init), meta: m };
     }
 
-    var saved = backend.load();
+    function keysOf(v) { return JSON.stringify(Object.keys(v).sort()); }
+    var saved = backend.load(function (old) {
+      return old.v === version && old.meta && keysOf(old.data) === keysOf(fresh().data);
+    });
     if (saved && saved.v === version && saved.meta) { data = saved.data; meta = saved.meta; }
     else { var f = fresh(); data = f.data; meta = f.meta; }
 
@@ -320,9 +346,13 @@
     window.addEventListener('pagehide', flush);
 
     // Runs the handler on a copy; one that throws leaves state, schedule and effects untouched.
+    // ev.key names an event the same way in every copy (a Twitch message, a pressed key): the last SEEN of them
+    // are kept with the state, so one this copy already has from the leader's snapshot doesn't run again.
+    var SEEN = 64;
     function apply(ev, now, wildcard) {
       var fn = handlerFor(ev.type, wildcard);
       if (!fn) return;
+      if (ev.key && meta.seen && meta.seen.indexOf(ev.key) !== -1) return;
       var m = clone(meta), draft = clone(data), fx = [];
       var input = Object.assign({}, ev);
       var arg = ev.type.indexOf('action:') === 0 ? ev.value : ev.type.indexOf('timer:') === 0 ? ev.data : input;
@@ -334,7 +364,9 @@
       var prev = data;
       data = clone(out === undefined ? draft : out);
       m.seq++;
+      if (ev.key) m.seen = (m.seen || []).concat(String(ev.key)).slice(-SEEN);
       meta = m;
+      changedAt = Date.now();
       persist();
       armTimer();
       subs.slice().forEach(function (fn) { try { fn(data, prev); } catch (e) { console.error('[overlaify] subscriber error', e); } });
@@ -362,7 +394,28 @@
     }
 
     return {
+      // What the control pages show: def.status(state) on a copy, or null without one.
+      status: typeof def.status === 'function' ? function () { return def.status(clone(data)); } : null,
       _apply: function (ev, wildcard) { apply(ev, ev.timestamp || Date.now(), wildcard); },
+      // The whole state as it is saved, for the copies and mirrors that follow this one.
+      _snapshot: function () { return { v: version, seq: meta.seq, data: data, meta: meta }; },
+      // Follows the leading copy's state, seed and timers included, so the same events give the same results here.
+      // It ran the same events itself, so an older snapshot is skipped while this copy is ahead, unless it has been
+      // ahead for a while (it saw something the leader didn't). No fx: they already played where they happened.
+      _adopt: function (snap) {
+        if (!snap || snap.v !== version || !snap.meta || typeof snap.meta.seq !== 'number' ||
+          typeof snap.meta.rng !== 'number' || !Array.isArray(snap.meta.schedule) || snap.data === undefined) return false;
+        if (adopted && snap.meta.seq < meta.seq && Date.now() - changedAt < 2000) return false;
+        adopted = true;
+        if (JSON.stringify(snap.data) === JSON.stringify(data) && JSON.stringify(snap.meta) === JSON.stringify(meta)) return true;
+        var prev = data;
+        data = clone(snap.data);
+        meta = clone(snap.meta);
+        persist();
+        armTimer();
+        subs.slice().forEach(function (fn) { try { fn(data, prev); } catch (e) { console.error('[overlaify] subscriber error', e); } });
+        return true;
+      },
       _handles: function (type) { return !!handlerFor(type, true); },
       api: {
         getState: function () { return data; },
@@ -452,6 +505,7 @@
           src.connected = up;
           O.connected = O.sources.some(function (s) { return s.connected; });
           O.emit(up ? 'connected' : 'disconnected', { platform: src.platform, channel: src.channel });
+          reportSources();
         }
       });
     });
@@ -491,6 +545,14 @@
   function tierOf(plan) { return plan === 'Prime' ? 'prime' : plan === '2000' ? '2' : plan === '3000' ? '3' : '1'; }
   function badgesOf(s) { return s ? s.split(',').map(function (b) { return b.split('/')[0]; }) : []; }
 
+  // Twitch's own message id, the same in every copy, so a store never runs one event twice.
+  function keyOf(t, part) { return t.id ? 'twitch:' + t.id + (part ? ':' + part : '') : undefined; }
+  // Twitch's own send time, so every copy gives an event the same Overlaify.now().
+  function sentAt(t) {
+    var at = Number(t['tmi-sent-ts']);
+    return isFinite(at) && at > 0 ? at : Date.now();
+  }
+
   function handleTwitch(m, ws, hub) {
     var t = m.tags;
     switch (m.command) {
@@ -503,18 +565,18 @@
         var login = m.prefix.split('!')[0];
         var badges = badgesOf(t.badges);
         var bits = Number(t.bits || 0);
-        var common = { user: login, userId: t['user-id'] || '', name: t['display-name'] || login, color: t.color || null };
-        hub.emit('chat', Object.assign({}, common, {
+        var common = { user: login, userId: t['user-id'] || '', name: t['display-name'] || login, color: t.color || null, timestamp: sentAt(t) };
+        hub.emit('chat', Object.assign({ key: keyOf(t) }, common, {
           message: text, emotes: parseEmotes(t.emotes), badges: badges, action: action, bits: bits,
           isMod: t.mod === '1' || badges.indexOf('moderator') !== -1, isSub: t.subscriber === '1',
           isVip: badges.indexOf('vip') !== -1, isBroadcaster: badges.indexOf('broadcaster') !== -1
         }));
-        if (bits > 0) emitBits(hub.emit, Object.assign({}, common, { bits: bits, message: text, emotes: parseEmotes(t.emotes) }));
+        if (bits > 0) emitBits(hub.emit, Object.assign({ key: keyOf(t, 'bits') }, common, { bits: bits, message: text, emotes: parseEmotes(t.emotes) }));
         break;
       }
       case 'USERNOTICE': {
         var id = t['msg-id'];
-        var c = { user: t.login || '', userId: t['user-id'] || '', name: t['display-name'] || t.login || '', color: t.color || null };
+        var c = { user: t.login || '', userId: t['user-id'] || '', name: t['display-name'] || t.login || '', color: t.color || null, timestamp: sentAt(t), key: keyOf(t) };
         if (id === 'sub' || id === 'resub') {
           hub.emit('sub', Object.assign(c, { months: Number(t['msg-param-cumulative-months'] || 1), tier: tierOf(t['msg-param-sub-plan']), message: m.trailing || '', emotes: parseEmotes(t.emotes) }));
         } else if (id === 'subgift' || id === 'anonsubgift') {
@@ -558,6 +620,76 @@
   /* Live control: actions pressed on /c/:room                           */
   /* ------------------------------------------------------------------ */
   var liveBackoff = 1000;
+  var liveWs = null;
+  // Set by the room: whether this copy leads (its store is the one the others follow) and how many follow it.
+  // Without a room (or before it says) a copy leads alone.
+  var liveRole = { leader: true, watchers: 0 };
+  var frameState = null; // a snapshot the control page sent before the store was made
+  // Tells the control page how this copy's platform connections are doing.
+  function reportSources() {
+    if (!liveWs || liveWs.readyState !== 1) return;
+    liveWs.send(JSON.stringify({
+      t: 'sources',
+      sources: O.sources.filter(function (s) { return CONNECTORS[s.platform]; }).map(function (s) {
+        return { platform: s.platform, channel: s.channel, connected: !!s.connected };
+      })
+    }));
+  }
+  // What the overlay shows its control pages: whatever JSON its store's status(state) returns. The room keeps it
+  // when it is at most 8000 characters of JSON nested at most 16 deep (src/lib/live-status.js), so a bigger
+  // one is not sent. Sent when it changes, at most once a second; undefined is sent as null (nothing to show).
+  var STATUS_CHARS = 8000;
+  var statusSent = null, statusAt = 0, statusTimer = null, statusWarned = false;
+  function statusJson() {
+    var json;
+    try { json = JSON.stringify(store.status()); } catch (e) { console.error('[overlaify] status error', e); return null; }
+    if (json === undefined) json = 'null';
+    if (json.length > STATUS_CHARS) {
+      if (!statusWarned) console.warn('[overlaify] status is ' + json.length + ' characters of JSON; the control page only takes ' + STATUS_CHARS);
+      statusWarned = true;
+      return null;
+    }
+    return json;
+  }
+  function reportStatus(fresh) {
+    if (!store || !store.status || !liveRole.leader || !liveWs || liveWs.readyState !== 1) return;
+    clearTimeout(statusTimer);
+    var wait = statusAt + 1000 - Date.now();
+    if (wait > 0) { statusTimer = setTimeout(reportStatus, wait); return; }
+    var json = statusJson();
+    if (json === null || (json === statusSent && fresh !== true)) return;
+    statusSent = json; statusAt = Date.now();
+    liveWs.send('{"t":"status","status":' + json + '}');
+  }
+  // The leader's whole store state, for the other copies and the control pages' mirrors: sent only while anyone
+  // watches, when it changes (at most twice a second) and whenever the room says who watches. One over
+  // STATE_CHARS of JSON is not sent; those copies and mirrors run on their own.
+  var STATE_CHARS = 32000;
+  var stateSent = null, stateAt = 0, stateTimer = null, stateWarned = false;
+  function reportState(fresh) {
+    if (!store || !liveRole.leader || !liveRole.watchers || !liveWs || liveWs.readyState !== 1) return;
+    clearTimeout(stateTimer);
+    var wait = stateAt + 500 - Date.now();
+    if (wait > 0) { stateTimer = setTimeout(function () { reportState(fresh); }, wait); return; }
+    var json;
+    try { json = JSON.stringify(store._snapshot()); } catch (e) { return; }
+    if (json.length > STATE_CHARS) {
+      if (!stateWarned) console.warn('[overlaify] the state is ' + json.length + ' characters of JSON; copies and control pages only follow up to ' + STATE_CHARS);
+      stateWarned = true;
+      return;
+    }
+    if (json === stateSent && fresh !== true) return;
+    stateSent = json; stateAt = Date.now();
+    liveWs.send('{"t":"state","state":' + json + '}');
+  }
+  // A key pressed on a control page runs at the room's time, under the room's id, in every copy and mirror.
+  function actionExtra(m, extra) {
+    if (isFinite(m.at) && m.at > 0) extra.timestamp = m.at;
+    if (typeof m.id === 'string' && m.id) extra.key = 'action:' + m.id;
+    return extra;
+  }
+  // While anyone follows, the leader resends its state now and then, so a copy that got ahead of it comes back.
+  var stateBeat = null;
   function connectLive() {
     var live = window.OVERLAIFY_LIVE;
     if (!live || !live.room || inFrame || O.isTest || !('WebSocket' in window)) return;
@@ -566,19 +698,37 @@
       ws = new WebSocket((location.protocol === 'http:' ? 'ws:' : 'wss:') + '//' + location.host + '/api/live/' +
         encodeURIComponent(live.room) + '?role=overlay' + (/\bOBS\//.test(navigator.userAgent) ? '&obs=1' : ''));
     } catch (e) { return; }
+    liveWs = ws;
+    liveRole = { leader: true, watchers: 0 };
     ws.onopen = function () {
       liveBackoff = 1000;
       ping = setInterval(function () { ws.send('ping'); }, 30000);
+      clearInterval(stateBeat);
+      stateBeat = setInterval(function () { reportState(true); }, 15000);
+      reportSources();
+      statusAt = 0;
+      reportStatus(true);
     };
     ws.onmessage = function (e) {
       var m;
       try { m = JSON.parse(e.data); } catch (err) { return; }
-      if (!m || m.t !== 'action' || typeof m.name !== 'string') return;
-      O.dispatch(m.name, m.value, { live: true });
+      if (!m) return;
+      if (m.t === 'role') {
+        var was = liveRole.leader;
+        liveRole = { leader: !!m.leader, watchers: Number(m.watchers) || 0 };
+        if (liveRole.leader && !was) { statusAt = 0; reportStatus(true); }
+        stateAt = 0;
+        reportState(true);
+        return;
+      }
+      if (m.t === 'state') { if (store && !liveRole.leader) store._adopt(m.state); return; }
+      if (m.t !== 'action' || typeof m.name !== 'string') return;
+      O.dispatch(m.name, m.value, actionExtra(m, { live: true }));
       ws.send(JSON.stringify({ t: 'acted', id: m.id, name: m.name, handled: hasHandler('action:' + m.name) }));
     };
     ws.onclose = function () {
       clearInterval(ping);
+      clearInterval(stateBeat);
       setTimeout(connectLive, liveBackoff);
       liveBackoff = Math.min(liveBackoff * 2, 30000);
     };
@@ -590,8 +740,13 @@
   window.addEventListener('message', function (e) {
     var d = e.data;
     if (d && d.__overlaify === 'action' && typeof d.name === 'string') {
-      O.dispatch(d.name, d.value);
+      O.dispatch(d.name, d.value, actionExtra(d, {}));
       if (e.source) e.source.postMessage({ __overlaify: 'acted', name: d.name, handled: hasHandler('action:' + d.name) }, '*');
+      return;
+    }
+    // The control page's mirror follows the overlay running in OBS.
+    if (d && d.__overlaify === 'state' && inFrame && e.source === window.parent) {
+      if (store) store._adopt(d.state); else frameState = d.state;
       return;
     }
     if (!d || d.__overlaify !== 'simulate' || typeof d.type !== 'string') return;
