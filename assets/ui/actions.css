@@ -1,0 +1,107 @@
+/* Action keys (assets/actions.js), one controller everywhere: raised keys with a round cap on a thick base that
+   sinks when pressed. Primary keys take four fixed colours in the order they are declared (green, violet, pink,
+   blue), so the same key looks the same on a phone, in a dock and here. Plain keys take one cell; keys with an
+   input, a switch or "wide" a whole row. */
+.actions h3 { margin: 16px 0 8px; font: 600 10.5px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.actions h3:first-child { margin-top: 0; }
+.keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 14px 8px; padding-bottom: 6px; }
+.keys + .keys { margin-top: 14px; }
+.act { display: flex; gap: 8px; min-width: 0; }
+.act.wide { grid-column: 1 / -1; }
+.act .test { flex: 1; min-width: 0; }
+.act .k { --f: #ad7cff; --b: #5526a8; position: relative; display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 12px 0 7px; border: 0; border-radius: 14px;
+  color: #fff; font: 700 14px var(--body); text-align: left; white-space: nowrap; background: var(--f); cursor: pointer; overflow: hidden;
+  box-shadow: 0 5px 0 var(--b), inset 0 2px 0 rgba(255,255,255,.35), inset 0 -2px 0 rgba(0,0,0,.15); text-shadow: 0 1px 0 rgba(0,0,0,.25);
+  transition: transform .06s, box-shadow .06s, filter .15s; touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; }
+.act .k .g { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: rgba(0,0,0,.22);
+  box-shadow: inset 0 1px 2px rgba(0,0,0,.35); font: 800 12.5px var(--body); line-height: 1; }
+.act .k .l { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.act .k1 { --f: #c6ff3d; --b: #6b8f12; color: #141a05; text-shadow: none; }
+.act .k2 { --f: #9b5cff; --b: #4d1fa3; }
+.act .k3 { --f: #ff4f8b; --b: #94173f; }
+.act .k4 { --f: #4fc3ff; --b: #145f8a; color: #04131d; text-shadow: none; }
+.act .ks { --f: #3a3350; --b: #16121f; color: var(--text); box-shadow: 0 5px 0 var(--b), inset 0 1px 0 rgba(255,255,255,.14); }
+.act .kd { --f: #ff4d5e; --b: #8f1528; }
+.act .k:hover { filter: brightness(1.08); }
+.act .k:active, .act .k.holding { transform: translateY(5px); box-shadow: 0 0 0 var(--b), inset 0 2px 6px rgba(0,0,0,.35); }
+.act .k.sent { box-shadow: 0 5px 0 var(--b), 0 0 0 4px color-mix(in srgb, var(--f) 40%, transparent), inset 0 2px 0 rgba(255,255,255,.35); }
+.act .k:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+.act .k.armed { --f: #ffd36b; --b: #8a5a00; color: #1a1200; text-shadow: none; }
+/* Hold to confirm: a bar fills along the bottom of the key. */
+.act .k .fill { position: absolute; left: 0; bottom: 0; height: 4px; width: 0; background: rgba(255,255,255,.85); }
+.act .k.holding .fill { width: 100%; transition: width 1s linear; }
+/* Danger keys sit behind a striped guard. */
+.act.guard { padding: 5px 5px 10px; border-radius: 18px; background: repeating-linear-gradient(-45deg, #3a3350 0 6px, var(--panel) 6px 12px); }
+.act.guard .k { height: 42px; }
+/* Inputs beside their key: a text slot, a stepper (− 5 +), a menu. */
+.act input[type=text] { flex: none; width: 64px; height: 46px; padding: 0 8px; border-radius: 14px; font: 600 15px var(--body); text-align: center; }
+.act input.txt { flex: 1; width: auto; min-width: 0; text-align: left; font-weight: 400; background: #0f0d16; }
+.act input.txt + .k { flex: none; }
+.act select { flex: 1; min-width: 0; height: 46px; padding: 0 10px; border-radius: 14px; border: 1px solid var(--line); background: #0f0d16; color: var(--text); font: 600 14px var(--body); outline: none; cursor: pointer; }
+.act input[type=text]:focus, .act select:focus { border-color: var(--violet); }
+.stepper { flex: none; display: flex; align-items: center; height: 46px; border-radius: 14px; background: #2c263d; box-shadow: 0 5px 0 #120f19, inset 0 1px 0 rgba(255,255,255,.1); overflow: hidden; }
+.stepper:focus-within { outline: 2px solid var(--violet); outline-offset: 2px; }
+.stepper button { width: 34px; height: 100%; padding: 0; border: 0; background: none; color: var(--text); font: 700 18px var(--body); cursor: pointer; }
+.stepper button:hover { background: rgba(255,255,255,.06); }
+.stepper button:active { background: rgba(0,0,0,.25); }
+.act .stepper input[type=text] { width: 40px; height: 100%; padding: 0; border: 0; border-radius: 0; background: none; color: var(--lime); font: 700 14px var(--mono); }
+/* A short choice: a switch whose options send at once; the current one looks pressed in. */
+.act.seg { flex-direction: column; gap: 6px; }
+.seg-l { font: 600 10.5px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.switch { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: #0f0d16; border: 1px solid var(--line); }
+.switch .opt { flex: 1; min-width: 0; height: 38px; padding: 0 6px; border: 0; border-radius: 10px; background: none; color: var(--muted); font: 600 13px var(--body); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.switch .opt:hover { color: var(--text); }
+.switch .opt.on { background: var(--text); color: #141220; box-shadow: 0 3px 0 #8d879c; }
+.switch .opt:focus-visible { outline: 2px solid var(--violet); outline-offset: 1px; }
+/* On stream (/c/:id and /control): the same keys, dimmed while nothing runs. */
+.live-keys .keys { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); }
+.live-keys.off { opacity: .55; }
+/* The controller mark next to a control panel's title. */
+.pad-icon { flex: none; color: var(--text); }
+.off .pad-icon { color: var(--muted); }
+/* Two lights: is it running in OBS, and is it connected to Twitch. Green fine, amber trying, grey not. */
+.leds { flex: none; display: inline-flex; gap: 10px; padding: 6px 10px; border-radius: 8px; background: #0f0d16; font: 700 9.5px/1 var(--mono); letter-spacing: .1em; color: var(--muted); }
+.leds[hidden] { display: none; }
+.leds span { display: inline-flex; align-items: center; gap: 5px; }
+.leds i { width: 7px; height: 7px; border-radius: 50%; background: #3a3350; }
+.leds .on i { background: var(--lime); box-shadow: 0 0 6px var(--lime); }
+.screen .leds { padding: 0; background: none; align-self: center; }
+.leds .warn i { background: #ffb547; box-shadow: 0 0 6px #ffb547; }
+/* The status screen: what the overlay reports, how it is running, and a receipt for the last key. */
+.screen { min-height: 74px; padding: 12px 14px; border-radius: 14px; background: #07060b; border: 1px solid var(--line); box-shadow: inset 0 2px 10px rgba(0,0,0,.8); font-family: var(--mono); color: var(--lime); }
+.screen-top { display: flex; justify-content: space-between; gap: 12px; font: 500 11px/1.4 var(--mono); color: var(--muted); }
+.screen-top .state { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.screen-top .rcpt { flex: none; color: var(--lime); opacity: 0; transition: opacity .3s; white-space: nowrap; max-width: 50%; overflow: hidden; text-overflow: ellipsis; }
+.screen-top .rcpt.show { opacity: 1; transition: none; }
+.screen-big { margin-top: 6px; font: 700 26px/1.1 var(--mono); letter-spacing: .02em; }
+.screen .live-status { margin-top: 8px; padding: 0; border: 0; background: none; border-radius: 0; }
+.screen.idle { color: var(--muted); }
+/* How the running overlay reaches its platforms (assets/live.js), under its live status. */
+.live-sources { margin-top: 3px; }
+.live-sources[hidden] { display: none; }
+.src-status { font: 500 11.5px/1.5 var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.src-status i { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: #5d566e; vertical-align: 1px; }
+.src-status.up i { background: var(--lime); }
+.src-status.partial i, .src-status.down i { background: #ffb547; }
+.src-status.down { color: #ffb547; }
+/* What the running overlay reports about itself (assets/live.js renderStatus): any JSON, drawn by its shape. */
+.live-status { padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: #07060b; box-shadow: inset 0 2px 10px rgba(0,0,0,.8); font: 500 13px var(--mono); color: var(--lime); }
+.live-status[hidden] { display: none; }
+.ls-lines { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0; }
+.ls-lines dt, .ls-table th { font: 600 10.5px/20px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); white-space: nowrap; text-align: left; }
+.ls-lines dd { margin: 0; min-width: 0; line-height: 20px; overflow-wrap: anywhere; }
+.ls-lines .wide { grid-column: 1 / -1; }
+.ls-lines dt.wide { margin-top: 8px; }
+.ls-val { font-weight: 600; }
+.ls-empty { color: var(--muted); }
+.ls-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.ls-table th { padding: 0 12px 2px 0; }
+.ls-table td { padding: 4px 12px 4px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.ls-table th:last-child, .ls-table td:last-child { padding-right: 0; }
+.ls-table .num { width: 1%; text-align: right; white-space: nowrap; }
+.ls-list { margin: 0; padding-left: 20px; }
+.ls-list li + li { margin-top: 6px; }
+/* Live status dot: grey until the overlay runs on stream, then a pulsing red. */
+.live-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #5d566e; }
+.on > .live-dot, .live-dot.on { background: #ff4d5e; box-shadow: 0 0 0 4px rgba(255,77,94,.22); animation: live-pulse 1.6s ease-in-out infinite; }
+@keyframes live-pulse { 50% { box-shadow: 0 0 0 7px rgba(255,77,94,.08); } }

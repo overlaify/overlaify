@@ -24,6 +24,12 @@ const BASIC = [
   'subathon-timer', 'death-counter', 'emote-wall', 'newsroom-ticker', 'hug-command',
 ];
 
+// The site's panel scripts and styles that `overlaify dev` serves at /assets/ (lib/dev.html).
+const UI = [
+  'style.css', 'actions.css', 'actions.js', 'properties.css', 'properties.js', 'media.css', 'media.js', 'live.js',
+  'stage-game.svg',
+];
+
 if (!existsSync(join(WEB, 'docs/overlay-spec.md'))) {
   console.error(`No overlaify_web checkout at ${WEB}. Set OVERLAIFY_WEB=path/to/overlaify_web.`);
   process.exit(1);
@@ -54,6 +60,10 @@ cpSync(join(WEB, 'public/sdk/v1'), join(ROOT, 'assets/sdk/v1'), { recursive: tru
 cpSync(join(WEB, 'docs/overlay-spec.md'), join(ROOT, 'assets/overlay-spec.md'));
 writeFileSync(join(ROOT, 'assets/templates/catalog.json'), JSON.stringify(catalog, null, 2) + '\n');
 for (const [slug, html] of Object.entries(templates)) writeFileSync(join(ROOT, 'assets/templates', `${slug}.html`), html);
+
+// The dev page's panels are the site's own (Control keys, Properties, Media), with the site's stylesheet.
+mkdirSync(join(ROOT, 'assets/ui'), { recursive: true });
+for (const f of UI) cpSync(join(WEB, 'public/assets', f), join(ROOT, 'assets/ui', f));
 
 mkdirSync(join(ROOT, 'skill/references'), { recursive: true });
 mkdirSync(join(ROOT, 'skill/examples'), { recursive: true });

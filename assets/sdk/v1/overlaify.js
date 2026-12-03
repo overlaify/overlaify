@@ -26,7 +26,10 @@
  *                      options? (select/segmented: values or { value, label }), min?, max?, step?, unit? (range),
  *                      swatches? (color: preset hex colors) }],
  *       "actions":  [{ name, label, group?, style?: primary|secondary|danger, confirm?: true|text, wide?,
- *                      input?: { type: number|text|select, label, default, min?, max?, step?, options? } }] }
+ *                      input?: { type: number|text|select, label, default, min?, max?, step?, options? } }],
+ *       "media":    [{ key, label, type: image, aspect?: 16:9|9:16|1:1|4:3|3:4|21:9, transparent?, prompt? }] }
+ *   Media are pictures the streamer swaps in the Media panel; Overlaify.media(key) is the current one's URL, or ''.
+ *   <div data-media="key">…drawing…</div> is a declarative slot: the SDK shows the set picture in place of the drawing.
  *   Properties are its starting state (read them with Overlaify.param). Actions change that state while it
  *   runs: Overlaify.action('pause', fn) handles one, Overlaify.dispatch('pause') runs it (e.g. from chat).
  *
@@ -41,6 +44,8 @@
   // Structured config (sources) stays out of params.
   var params = new URLSearchParams(location.search);
   var saved = window.OVERLAIFY_CONFIG || {};
+  // Pictures the streamer picked for the manifest's media slots (window.OVERLAIFY_MEDIA = { key: url }, set by /o/:id).
+  var media = window.OVERLAIFY_MEDIA || {};
   Object.keys(saved).forEach(function (k) {
     if (!params.has(k) && (saved[k] === null || typeof saved[k] !== 'object')) params.set(k, saved[k]);
   });
@@ -110,6 +115,11 @@
       return v;
     },
 
+    // The URL of the picture in a manifest media slot, or '' while none is set (then the overlay shows its own look).
+    media: function (key) {
+      return mediaEntry(key).url;
+    },
+
     on: function (type, fn) {
       (listeners[type] = listeners[type] || []).push(fn);
       return function () { O.off(type, fn); };
@@ -122,6 +132,7 @@
       var ev = Object.assign({ type: type, id: uid(), timestamp: Date.now(), user: '', name: '', color: null }, data || {});
       var own = type === 'connected' || type === 'disconnected' || type.indexOf('action:') === 0 || type.indexOf('fx:') === 0 ||
         (opts && opts.wildcard === false);
+      if (type !== 'chat' && type !== 'connected' && type !== 'disconnected') lastEventAt = Date.now();
       // The store handles every platform event and action first, so listeners read the new state.
       if (store && isInput(type)) store._apply(ev, !own);
       var fns = (listeners[type] || []).concat(own ? [] : (listeners['*'] || []));
@@ -136,8 +147,9 @@
       function pump() {
         if (busy) return;
         busy = true;
+        queuesBusy++;
         (function next() {
-          if (!items.length) { busy = false; return; }
+          if (!items.length) { busy = false; queuesBusy--; return; }
           var ev = items.shift();
           Promise.resolve().then(function () { return handler(ev); })
             .then(function (r) { return typeof r === 'number' ? sleep(r) : null; })
@@ -197,7 +209,10 @@
     store: function (def) {
       if (store) throw new Error('[overlaify] Overlaify.store can only be called once');
       store = makeStore(def || {});
-      if (store.status) { store.api.subscribe(function () { reportStatus(); }); reportStatus(); }
+      if (store.status) {
+        store.api.subscribe(function () { reportStatus(); postFrameStatus(); });
+        reportStatus(); postFrameStatus();
+      }
       store.api.subscribe(function () { reportState(); });
       if (frameState) { store._adopt(frameState); frameState = null; }
       return store.api;
@@ -241,10 +256,16 @@
   // Effects are declared with Overlaify.fx(name, data) and fire after the change. A handler that throws
   // changes nothing. store.render(fn) calls fn(state, prev) now and after every change.
   //
-  // Saved between loads in window.OVERLAIFY_STATE (injected by the host) or localStorage, per overlay by
-  // its file under `overlaify dev` and its <title> elsewhere; previews, test mode and sandboxed pages
-  // without storage keep it in memory only.
+  // Saved between loads in localStorage, per overlay by its file under `overlaify dev` and its <title> elsewhere.
+  // A sandboxed /o/:id has no storage: its leading copy saves to its live room instead (see cloudSave), and the
+  // page comes back with the room's save as window.OVERLAIFY_STATE. Previews and test mode keep it in memory only.
+  // Loaded again by reloadWhenQuiet: the address goes back to the one OBS has, so a later OBS refresh counts as a load.
+  if (params.get('reload') === '1') {
+    try { var clean = new URL(location.href); clean.searchParams.delete('reload'); history.replaceState(null, '', clean.toString()); } catch (e) {}
+  }
   var store = null;
+  var lastEventAt = 0; // when the last platform event or action came (not chat), for reloading when quiet
+  var queuesBusy = 0;  // how many Overlaify.queue runners are playing something
   var run = null; // the handler run in progress: { now, meta, fx }
 
   // Everything but the SDK's own signals goes to the store, so event types a new platform adds to the
@@ -271,7 +292,12 @@
     var shared = 'overlaify:state:' + (live.room || location.pathname) + ':' + O.channel;
     var id = live.overlay || String(document.title || '').trim();
     var key = id ? shared + ':' + id : shared;
-    var memory = { load: function () { return window.OVERLAIFY_STATE || null; }, save: function () {} };
+    // The room's save is used only if it fits this code (same version and top-level keys), as an edited
+    // overlay keeps its room.
+    var memory = {
+      load: function (fits) { var s = window.OVERLAIFY_STATE; return s && typeof s === 'object' && fits(s) ? s : null; },
+      save: live.room && live.room !== 'local' ? cloudSave : function () {}
+    };
     if (inFrame || O.isTest) return { load: function () { return null; }, save: function () {} };
     try {
       localStorage.setItem(key + ':probe', '1');
@@ -306,6 +332,7 @@
     var timer = null, saveTimer = null;
     var data, meta;
     var changedAt = 0, adopted = false; // when this copy last changed its state itself; whether it ever followed one
+    var pressed = false; // a key was pressed (or the state reset) since the last save: save it soon
 
     // The handler for an input, or null. '*' only gets what reaches Overlaify.on('*') (bits once, as cheer).
     function handlerFor(type, wildcard) {
@@ -339,11 +366,13 @@
       clearTimeout(saveTimer);
       saveTimer = setTimeout(flush, 300);
     }
-    function flush() {
+    // when: 'now' (the page is going), else soon after a key press and now and then after anything else.
+    function flush(when) {
       clearTimeout(saveTimer);
-      backend.save({ v: version, seq: meta.seq, data: data, meta: meta });
+      backend.save({ v: version, seq: meta.seq, data: data, meta: meta }, when === 'now' ? 'now' : pressed ? 'soon' : 'later');
+      pressed = false;
     }
-    window.addEventListener('pagehide', flush);
+    window.addEventListener('pagehide', function () { flush('now'); });
 
     // Runs the handler on a copy; one that throws leaves state, schedule and effects untouched.
     // ev.key names an event the same way in every copy (a Twitch message, a pressed key): the last SEEN of them
@@ -367,6 +396,7 @@
       if (ev.key) m.seen = (m.seen || []).concat(String(ev.key)).slice(-SEEN);
       meta = m;
       changedAt = Date.now();
+      if (ev.type.indexOf('action:') === 0) pressed = true;
       persist();
       armTimer();
       subs.slice().forEach(function (fn) { try { fn(data, prev); } catch (e) { console.error('[overlaify] subscriber error', e); } });
@@ -399,6 +429,8 @@
       _apply: function (ev, wildcard) { apply(ev, ev.timestamp || Date.now(), wildcard); },
       // The whole state as it is saved, for the copies and mirrors that follow this one.
       _snapshot: function () { return { v: version, seq: meta.seq, data: data, meta: meta }; },
+      // Saves at once, as when the page goes: before the SDK loads the page again itself.
+      _flush: function () { flush('now'); },
       // Follows the leading copy's state, seed and timers included, so the same events give the same results here.
       // It ran the same events itself, so an older snapshot is skipped while this copy is ahead, unless it has been
       // ahead for a while (it saw something the leader didn't). No fx: they already played where they happened.
@@ -418,7 +450,8 @@
       },
       _handles: function (type) { return !!handlerFor(type, true); },
       api: {
-        getState: function () { return data; },
+        // A copy: the state changes only through the store's handlers, so it is saved and drawn.
+        getState: function () { return clone(data); },
         // The handlers as plain functions, so one can call another: store.actions.reset(s).
         actions: actions,
         subscribe: subscribe,
@@ -433,6 +466,7 @@
         reset: function () {
           var prev = data, f = fresh();
           data = f.data; meta = f.meta;
+          pressed = true;
           flush();
           armTimer();
           subs.slice().forEach(function (fn) { fn(data, prev); });
@@ -621,6 +655,24 @@
   /* ------------------------------------------------------------------ */
   var liveBackoff = 1000;
   var liveWs = null;
+  // Something the overlay is served with changed on the site (properties, media, the version on stream, the
+  // channel): load again, once nothing is playing. That is no queue running an alert and no event in the last
+  // RELOAD_QUIET, waiting at most RELOAD_WAIT; the store is saved first, so the next load carries on from it.
+  var RELOAD_QUIET = 4000, RELOAD_WAIT = 15000;
+  var reloadAsked = 0;
+  function reloadWhenQuiet() {
+    if (reloadAsked) return;
+    reloadAsked = Date.now();
+    (function check() {
+      var now = Date.now();
+      if (now - reloadAsked < RELOAD_WAIT && (queuesBusy > 0 || now - lastEventAt < RELOAD_QUIET)) return setTimeout(check, 500);
+      if (store) { try { store._flush(); } catch (e) {} }
+      // Marked, so the server doesn't count it as another OBS load.
+      var url = new URL(location.href);
+      url.searchParams.set('reload', '1');
+      setTimeout(function () { location.replace(url.toString()); }, store ? 600 : 0);
+    })();
+  }
   // Set by the room: whether this copy leads (its store is the one the others follow) and how many follow it.
   // Without a room (or before it says) a copy leads alone.
   var liveRole = { leader: true, watchers: 0 };
@@ -661,6 +713,16 @@
     statusSent = json; statusAt = Date.now();
     liveWs.send('{"t":"status","status":' + json + '}');
   }
+  // A preview in a page's frame (the overlay's page in My overlays) tells that page its status too, so it can show
+  // it before the overlay is in OBS. Posted when it changes; the same limits as the room's.
+  var frameStatusSent = null;
+  function postFrameStatus() {
+    if (!inFrame || !store || !store.status) return;
+    var json = statusJson();
+    if (json === null || json === frameStatusSent) return;
+    frameStatusSent = json;
+    try { window.parent.postMessage({ __overlaify: 'status', status: JSON.parse(json) }, '*'); } catch (e) {}
+  }
   // The leader's whole store state, for the other copies and the control pages' mirrors: sent only while anyone
   // watches, when it changes (at most twice a second) and whenever the room says who watches. One over
   // STATE_CHARS of JSON is not sent; those copies and mirrors run on their own.
@@ -681,6 +743,37 @@
     if (json === stateSent && fresh !== true) return;
     stateSent = json; stateAt = Date.now();
     liveWs.send('{"t":"state","state":' + json + '}');
+  }
+  // Saving a sandboxed /o/:id: its leading copy sends its store to the room, which keeps the latest one and
+  // hands it to the next load. Each save wakes the room, so it goes SAVE_SOON after a key press, at most every
+  // SAVE_LATER otherwise, and at once when the page goes (an OBS refresh). The rest waits for the next save; a
+  // copy that doesn't lead doesn't save, and one that isn't connected saves when it is.
+  var SAVE_SOON = 2000, SAVE_LATER = 60000;
+  var cloud = { snap: null, at: 0, due: 0, timer: null, warned: false };
+  function cloudSave(snap, when) {
+    cloud.snap = snap;
+    var wait = when === 'now' ? 0 : Math.max(0, cloud.at + (when === 'soon' ? SAVE_SOON : SAVE_LATER) - Date.now());
+    var due = Date.now() + wait;
+    if (cloud.timer && cloud.due <= due) return;
+    clearTimeout(cloud.timer);
+    cloud.timer = null;
+    cloud.due = due;
+    if (wait > 0) cloud.timer = setTimeout(sendSave, wait); else sendSave();
+  }
+  function sendSave() {
+    clearTimeout(cloud.timer);
+    cloud.timer = null;
+    if (!cloud.snap || !liveRole.leader || !liveWs || liveWs.readyState !== 1) return;
+    var json;
+    try { json = JSON.stringify(cloud.snap); } catch (e) { return; }
+    cloud.snap = null;
+    if (json.length > STATE_CHARS) {
+      if (!cloud.warned) console.warn('[overlaify] the state is ' + json.length + ' characters of JSON; only ' + STATE_CHARS + ' are saved for the next load');
+      cloud.warned = true;
+      return;
+    }
+    cloud.at = Date.now();
+    liveWs.send('{"t":"save","state":' + json + '}');
   }
   // A key pressed on a control page runs at the room's time, under the room's id, in every copy and mirror.
   function actionExtra(m, extra) {
@@ -717,11 +810,19 @@
         var was = liveRole.leader;
         liveRole = { leader: !!m.leader, watchers: Number(m.watchers) || 0 };
         if (liveRole.leader && !was) { statusAt = 0; reportStatus(true); }
+        if (liveRole.leader && cloud.snap && !cloud.timer) sendSave();
         stateAt = 0;
         reportState(true);
         return;
       }
       if (m.t === 'state') { if (store && !liveRole.leader) store._adopt(m.state); return; }
+      if (m.t === 'reload') { reloadWhenQuiet(); return; }
+      // A fake Twitch event sent from the overlay's page in My overlays, to try it out in OBS.
+      if (m.t === 'simulate' && typeof m.type === 'string') {
+        O.simulate(m.type, m.data && typeof m.data === 'object' ? m.data : undefined);
+        ws.send(JSON.stringify({ t: 'simulated', id: m.id, type: m.type, handled: simulatedHandled(m.type) }));
+        return;
+      }
       if (m.t !== 'action' || typeof m.name !== 'string') return;
       O.dispatch(m.name, m.value, actionExtra(m, { live: true }));
       ws.send(JSON.stringify({ t: 'acted', id: m.id, name: m.name, handled: hasHandler('action:' + m.name) }));
@@ -752,10 +853,14 @@
     if (!d || d.__overlaify !== 'simulate' || typeof d.type !== 'string') return;
     O.simulate(d.type, d.data);
     // Tell the editor whether anything listened, so it can flag events this overlay ignores.
-    var types = d.type === 'cheer' || d.type === 'tip' ? ['cheer', 'tip', '*'] : [d.type, '*'];
-    var handled = types.some(hasHandler);
-    if (e.source) e.source.postMessage({ __overlaify: 'simulated', type: d.type, handled: handled }, '*');
+    if (e.source) e.source.postMessage({ __overlaify: 'simulated', type: d.type, handled: simulatedHandled(d.type) }, '*');
   });
+
+  // Whether anything listens for a simulated event of this type (a tip is bits, so cheer counts for it too).
+  function simulatedHandled(type) {
+    var types = type === 'cheer' || type === 'tip' ? ['cheer', 'tip', '*'] : [type, '*'];
+    return types.some(hasHandler);
+  }
 
   // An action or event the store has a handler for counts as handled.
   function hasHandler(type) {
@@ -763,7 +868,7 @@
   }
 
   function startTestMode() {
-    var weights = [['chat', 10], ['follow', 2], ['sub', 2], ['cheer', 2], ['gift', 1], ['giftbomb', .5], ['raid', .5]];
+    var weights = [['chat', 10], ['sub', 2], ['cheer', 2], ['gift', 1], ['giftbomb', .5], ['raid', .5]];
     var total = weights.reduce(function (s, w) { return s + w[1]; }, 0);
     (function tick() {
       var r = Math.random() * total, type = 'chat';
@@ -785,7 +890,174 @@
   O.sources = readSources();
   window.Overlaify = O;
 
+  // A media slot's current file: { url, type: 'image'|'video' }, url '' while none is set. OVERLAIFY_MEDIA holds a
+  // URL per key, or { url, type } for a type other than an image.
+  function mediaEntry(key) {
+    var v = media[key];
+    if (typeof v === 'string') return { url: v, type: 'image' };
+    if (v && typeof v === 'object' && typeof v.url === 'string') return { url: v.url, type: v.type === 'video' ? 'video' : 'image' };
+    return { url: '', type: 'image' };
+  }
+
+  // Declarative slots: <div data-media="trophy">…the overlay's own drawing…</div>. While the slot is empty the drawing
+  // shows; once the streamer sets a file, the drawing is hidden (it still holds the box's size) and the picture or
+  // video fills the box in its place. data-fit="cover|contain" picks the fit; otherwise a transparent slot is
+  // contained and any other covers. Slots the overlay adds later (alert templates, re-rendered HTML) are filled too.
+  var slotFit = null;
+  function fitOf(el, key) {
+    var fit = el.getAttribute('data-fit');
+    if (fit === 'cover' || fit === 'contain') return fit;
+    if (!slotFit) {
+      slotFit = {};
+      try {
+        var tag = document.getElementById('overlaify-manifest');
+        var list = tag ? JSON.parse(tag.textContent).media : null;
+        (Array.isArray(list) ? list : []).forEach(function (s) { if (s && s.key) slotFit[s.key] = s.transparent ? 'contain' : 'cover'; });
+      } catch (e) {}
+    }
+    return slotFit[key] || 'cover';
+  }
+  function fillSlot(el) {
+    var key = el.getAttribute('data-media');
+    var m = mediaEntry(key);
+    if (el.getAttribute('data-media-filled') === (m.url || null)) return;
+    var old = el.querySelector(':scope > .ov-media');
+    if (old) old.remove();
+    el.removeAttribute('data-media-filled');
+    if (!m.url) return;
+    var node = document.createElement(m.type === 'video' ? 'video' : 'img');
+    node.className = 'ov-media';
+    node.setAttribute('aria-hidden', 'true');
+    if (m.type === 'video') {
+      node.muted = true; node.loop = true; node.autoplay = true; node.playsInline = true;
+      node.setAttribute('muted', ''); node.setAttribute('playsinline', '');
+    } else {
+      node.alt = '';
+      node.decoding = 'async';
+    }
+    node.style.objectFit = fitOf(el, key);
+    // A file that fails to load leaves the overlay's own drawing showing, never a broken image.
+    node.addEventListener('error', function () { node.remove(); el.removeAttribute('data-media-filled'); });
+    node.src = m.url;
+    if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+    el.appendChild(node);
+    el.setAttribute('data-media-filled', m.url);
+  }
+  function fillSlots(root) {
+    if (root.nodeType !== 1) return;
+    if (root.hasAttribute('data-media')) fillSlot(root);
+    var list = root.querySelectorAll('[data-media]');
+    for (var i = 0; i < list.length; i++) fillSlot(list[i]);
+  }
+  function startSlots() {
+    if (!Object.keys(media).length || !document.body || !document.querySelectorAll) return;
+    var css = document.createElement('style');
+    css.textContent =
+      '[data-media-filled]>:not(.ov-media){visibility:hidden!important}' +
+      // A drawing made on the slot itself (its background, ::before/::after) goes too.
+      '[data-media-filled]{background:none!important;box-shadow:none!important}' +
+      '[data-media-filled]::before,[data-media-filled]::after{display:none!important}' +
+      '[data-media-filled]>.ov-media{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}';
+    (document.head || document.body).appendChild(css);
+    fillSlots(document.body);
+    if (typeof MutationObserver !== 'function') return;
+    new MutationObserver(function (records) {
+      records.forEach(function (r) {
+        if (r.type === 'attributes') fillSlot(r.target);
+        else for (var i = 0; i < r.addedNodes.length; i++) fillSlots(r.addedNodes[i]);
+      });
+    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-media'] });
+  }
+
+  // A web font downloads only once text in it is drawn, so an alert that pops up later showed in the fallback font
+  // until its font arrived; and /o/:id runs in a sandbox whose opaque origin gets no cache, so every OBS refresh
+  // downloads them again. Once the stylesheets are in, start every declared face's Latin part (the subset most
+  // names and labels need) at once, so the fonts are there before anything shows.
+  var FONT_SAMPLE = 'AaBbCcXxYyZz0123456789!?#@';
+  function preloadFonts() {
+    if (!document.fonts || !document.fonts.load) return;
+    var seen = {};
+    try {
+      document.fonts.forEach(function (f) {
+        if (f.status !== 'unloaded') return;
+        var family = String(f.family).replace(/^["']|["']$/g, '');
+        // A variable face lists its range ("100 900"): the start of it stands for the face.
+        var weight = String(f.weight || '400').split(' ')[0];
+        var spec = (f.style === 'italic' ? 'italic ' : '') + weight + ' 16px "' + family.replace(/"/g, '') + '"';
+        if (seen[spec]) return;
+        seen[spec] = 1;
+        document.fonts.load(spec, FONT_SAMPLE).catch(function () {});
+      });
+    } catch (e) {}
+  }
+  if (document.readyState === 'complete') preloadFonts(); else window.addEventListener('load', preloadFonts);
+
+  // ?media_slot=key shows just that slot's own drawing, fitted to the page: the Media panel's thumbnail of what the
+  // overlay draws there while no picture is set. The drawing stays where it is, with every style, gradient, <use> and
+  // filter it has on stream: the rest of the overlay is made invisible and the page is moved and scaled so the slot
+  // fills it. Nothing connects.
+  var slotView = params.get('media_slot');
+  function showSlot() {
+    if (!/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(slotView)) return;
+    var sel = '[data-media="' + slotView + '"]';
+    var slot = document.querySelector(sel);
+    if (!slot || !document.body) return;
+    // Shown even if the overlay keeps it hidden until an event.
+    for (var n = slot; n && n !== document.body; n = n.parentElement) {
+      var cs = getComputedStyle(n);
+      if (cs.display === 'none') n.style.setProperty('display', 'block', 'important');
+      if (Number(cs.opacity) < 0.05) n.style.setProperty('opacity', '1', 'important');
+    }
+    // An entrance still playing (a pop-in from a small scale) would be measured mid-way: jump to its end first.
+    // Endless idles (a bob) keep running.
+    try {
+      document.getAnimations().forEach(function (a) {
+        var t = a.effect && a.effect.getComputedTiming && a.effect.getComputedTiming();
+        if (t && isFinite(t.endTime)) a.finish();
+      });
+    } catch (e) {}
+    var css = document.createElement('style');
+    css.textContent = 'html{overflow:hidden!important;background:transparent!important}' +
+      'body :not(' + sel + '):not(' + sel + ' *){visibility:hidden!important}' + sel + '{visibility:visible!important}';
+    (document.head || document.body).appendChild(css);
+    fitSlot(slot);
+    window.addEventListener('resize', function () { fitSlot(slot); });
+  }
+  // The slot's box together with any of its drawing that reaches past it (a flame, a star on top).
+  function drawnBox(slot) {
+    var r = slot.getBoundingClientRect();
+    var l = r.left, t = r.top, rr = r.right, bb = r.bottom;
+    var all = slot.querySelectorAll('*');
+    for (var i = 0; i < all.length && i < 2000; i++) {
+      var q = all[i].getBoundingClientRect();
+      if (!q.width || !q.height) continue;
+      l = Math.min(l, q.left); t = Math.min(t, q.top); rr = Math.max(rr, q.right); bb = Math.max(bb, q.bottom);
+    }
+    return { left: l, top: t, width: rr - l, height: bb - t };
+  }
+  function fitSlot(slot) {
+    var body = document.body;
+    // Measured under a transform already: one on the body makes it the box that position:fixed parts sit in.
+    body.style.setProperty('transform-origin', '0 0', 'important');
+    body.style.setProperty('transform', 'translate(0px,0px)', 'important');
+    var r = drawnBox(slot), b = body.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    var vw = innerWidth, vh = innerHeight;
+    var s = Math.min(vw / r.width, vh / r.height) * 0.92;
+    var x = r.left - b.left, y = r.top - b.top;
+    body.style.setProperty('transform', 'translate(' + ((vw - r.width * s) / 2 - x * s - b.left) + 'px,' +
+      ((vh - r.height * s) / 2 - y * s - b.top) + 'px) scale(' + s + ')', 'important');
+  }
+
   function boot() {
+    if (slotView) {
+      // After the fonts and the overlay's own first drawing.
+      var go = function () { setTimeout(showSlot, 150); };
+      if (document.readyState === 'complete') go(); else window.addEventListener('load', go);
+      return;
+    }
+    // Fill the media slots before the first paint, so a set picture never flashes the drawing first.
+    startSlots();
     // Let overlay code register listeners first.
     setTimeout(function () {
       startSources();

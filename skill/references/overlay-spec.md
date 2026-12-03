@@ -51,6 +51,7 @@ Overlaify.off(type, handler)
 Overlaify.queue(handler, { gap })     returns enqueue(event); runs handler one event at a time. handler may be
                                       async or return ms to wait. Use it for alerts so they never overlap.
 Overlaify.param(key, fallback)        a property's value; number and boolean fallbacks coerce the type.
+Overlaify.media(key)                  the URL of the picture set for a manifest media slot, or '' (see Media).
 Overlaify.action(name, fn)            handle a manifest action; fn(value, event) gets the action's input value.
 Overlaify.dispatch(name, value?)      run an action from the overlay's own code (e.g. a chat command).
 Overlaify.escape(str)                 HTML-escape.
@@ -153,11 +154,17 @@ Overlaify.on('fx:bump', () => Overlaify.chime('pop'));
 - `render(state, prev)` must draw any state from scratch, because a refresh starts from a saved state. Compare
   with `prev` to pick an animation. Play sounds and one-off animations from `fx`, not from `render`.
 - Handle chat commands in `events.chat`. Don't call `Overlaify.dispatch` from listeners to change state.
-- `store` also has `getState()`, `subscribe(fn)` (no first call), `actions`, `dispatch(name, value)` and
+- The store runs its actions for their keys itself. An `Overlaify.action` with the name of a store action runs it a
+  second time on every key press (`action_twice`).
+- Draw with `store.render(fn)` (or `store.subscribe(fn)`): a `render` key inside `Overlaify.store({ … })` is
+  not read, so a store that is never rendered draws nothing (`store_unrendered`). The store has no `state`
+  property; `store.state` is an error (`store_state`): use `store.getState()`.
+- `store` also has `getState()` (a copy of the state: changing it changes nothing), `subscribe(fn)` (no first call), `actions`, `dispatch(name, value)` and
   `reset()` (back to the starting state).
 - One store per overlay. Overlays that don't call `Overlaify.store` work as before.
 - **Status for the control page** (optional): `status: s => …` next to `actions` and `timers` returns any JSON
-  value, which the streamer sees on the overlay's live control page: the current round, the answer, a
+  value, which the streamer sees on the overlay's live control page and in the Control tab of its page in My
+  overlays (from OBS once it runs there, from the preview before that): the current round, the answer, a
   leaderboard. It runs on a copy of the state after every change, stays pure like a handler, and is sent only
   when it changes, at most once a second. `null` (or `undefined`) shows nothing.
 
@@ -205,7 +212,7 @@ The overlay declares itself in a JSON block in `<head>`, before its own scripts:
 | `type="application/json"`, so the browser does not run it. | `manifest_type` |
 | Valid JSON object: double quotes, no comments, no trailing commas. | `manifest_json` |
 | `"spec": 1`. | `spec_missing` (warning), `spec_version` |
-| `properties` and `actions` are arrays when present. | `manifest_shape` |
+| `properties`, `actions` and `media` are arrays when present. | `manifest_shape` |
 | `properties` was called `settings` before; an old manifest with `settings` and no `properties` still works. | `manifest_settings` (warning) |
 | No other top-level keys. | `manifest_unknown_key` (warning) |
 
@@ -272,6 +279,52 @@ Consistency with the code:
 - Every action has a handler: `Overlaify.action('name', fn)`, or `actions.name` in the store. Otherwise its key does
   nothing. → `action_unhandled`
 - Every handler is declared in the manifest, unless it is only dispatched from the overlay's own code. → `action_undeclared` (warning)
+
+### Media
+
+Media are the graphics an overlay draws that the streamer can swap for their own picture without changing the
+overlay: the scene background and each panel's background, a mascot, a logo, objects (a trophy, a rocket), decorative
+icons. Text, live content (names, counts, a progress fill) and particles made in code are not media. The streamer sets each one in the Media panel (Studio and My overlays). A Media resource belongs to the streamer and has
+versions, so one picture can serve several overlays and an older version can come back. The overlay reads the
+current picture's URL with `Overlaify.media(key)`, which is `''` until one is set.
+
+```json
+{ "key": "background", "label": "Background", "type": "image", "aspect": "16:9",
+  "prompt": "neon cyberpunk city at night, rain" }
+```
+
+| Field | Rule | Code |
+|---|---|---|
+| `key` | Required, same format as property keys, unique among media. | `media_key`, `media_duplicate` |
+| `label` | Short name shown in the Media panel. | `media_label` (warning) |
+| `type` | `image`. (`video` is reserved for a later version.) | `media_type` |
+| `aspect` | Optional: `16:9`, `9:16`, `1:1`, `4:3`, `3:4` or `21:9`, the shape the picture is shown at. | `media_aspect` |
+| `transparent` | Optional `true` for a cut-out picture (mascot, logo) that sits on the scene. | `media_field` |
+| `prompt` | Optional string: a description of a picture that suits the design, the starting point for generating one. | `media_field` (warning) |
+
+A slot is an element with `data-media="key"` whose children are the overlay's own drawing of the subject (CSS,
+inline SVG). That drawing is the default look, so the overlay looks finished with no picture set. When the streamer
+sets one, the SDK hides the children (they keep the box's size) and shows the picture over the whole box: `cover`,
+or `contain` for a `transparent` slot; `data-fit="cover|contain"` on the element overrides. A picture that fails to
+load leaves the drawing showing. Slots added to the page later are filled too.
+
+```html
+<div class="trophy" data-media="trophy"><svg viewBox="0 0 100 100">…</svg></div>
+```
+
+The slot element has its size and position in CSS. The drawing is its children, or its own `background` and
+`::before`/`::after`, which the SDK also hides (with its `box-shadow`) once a picture is set; a border stays.
+`border-radius` and `overflow: hidden` shape the picture; animations on it move the picture too. A slot holds only its drawing, never text, live content or another slot: a panel's background is a slot
+layer behind the panel's content, its sibling. For anything else, `Overlaify.media(key)` returns the
+picture's URL, `''` while none is set. Viewers see the overlay too, so it never shows a broken image or an "upload a
+picture" message. Text over a picture has its own semi-transparent backing or a strong shadow.
+
+Consistency with the code:
+
+- Every media slot is used, by a `data-media="key"` element or `Overlaify.media('key')`. → `media_unused` (warning)
+- Every slot used in the code is declared in the manifest's media. → `media_undeclared` (warning)
+- A `data-media` element has the overlay's own drawing, inside it or in CSS on it. → `media_fallback` (warning)
+- A `data-media` element has no other `data-media` element inside it. → `media_nested` (warning)
 
 ---
 

@@ -1,0 +1,45 @@
+/* The Media panel (assets/media.js): a tile per graphic the overlay declares, and a dialog for each. */
+.sec-ico.media { color: var(--pink); background: rgba(255,79,139,.14); }
+.media-list { display: flex; flex-direction: column; gap: 12px; }
+.media-none { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+
+/* The list: the picture (or the overlay's own drawing) and its name. */
+.media-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
+.media-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-2); color: var(--text); text-align: left; cursor: pointer; }
+.media-card:hover { border-color: #4a4260; background: #221d30; }
+.media-card:focus-visible { outline: 2px solid var(--violet); outline-offset: 1px; }
+.media-card.busy { opacity: .7; }
+.media-card .media-label { padding: 0 2px 2px; font: 600 12.5px var(--body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.media-thumb { position: relative; width: 100%; max-height: 220px; border-radius: 8px; overflow: hidden; background: #1d1929; display: flex; align-items: center; justify-content: center; }
+/* Cut-outs (mascots, logos) sit on a checkerboard, so their transparency shows. */
+.media-thumb.cutout { background: repeating-conic-gradient(#221d30 0 25%, #1a1626 0 50%) 0 0 / 16px 16px; }
+.media-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.media-thumb.cutout img { object-fit: contain; }
+.media-empty { padding: 8px 10px; font-size: 11.5px; line-height: 1.4; text-align: center; color: var(--muted); }
+/* A slot with no picture shows what the overlay draws there, live (the SDK's ?media_slot= view). */
+.media-live { position: absolute; left: 0; top: 0; width: 1920px; border: 0; transform-origin: 0 0; pointer-events: none; background: transparent; }
+
+/* The dialog: what the slot is, its picture, its history and an AI edit of its drawing. */
+.media-dlg-card { width: min(480px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; }
+.media-dlg-card h2 { padding-right: 32px; overflow-wrap: anywhere; }
+.media-meta { margin: 0; font: 500 11.5px var(--mono); color: var(--muted); }
+.media-dlg-view { margin: 14px 0 8px; }
+.media-dlg-thumb { width: min(100%, 340px); max-height: 300px; margin: 0 auto; }
+.media-dlg-state { margin: 0 0 12px; font-size: 13px; line-height: 1.5; color: #cfc9dc; }
+.media-dlg-body { display: flex; flex-direction: column; gap: 8px; }
+.media-dlg-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.media-danger { color: #ff8aa8; }
+.media-sub { margin-top: 10px; font: 500 10px var(--mono); letter-spacing: .12em; color: var(--muted); }
+.media-dlg-hint { margin: 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.media-history { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.media-ver { display: flex; flex-direction: column; gap: 3px; padding: 0; border: 0; background: none; color: var(--muted); font: 500 10.5px var(--mono); text-align: left; cursor: pointer; }
+.media-ver img { width: 100%; object-fit: cover; border-radius: 6px; background: #1d1929; }
+.media-ver:hover:not(:disabled) img { outline: 1.5px solid var(--violet); }
+.media-ver.current { color: var(--text); cursor: default; }
+.media-ver.current img { outline: 1.5px solid var(--text); }
+.media-dlg-body textarea { width: 100%; min-height: 72px; resize: vertical; background: var(--bg-2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; font: 400 14px/1.5 var(--body); padding: 10px 12px; outline: none; }
+.media-dlg-body textarea:focus { border-color: var(--violet); }
+.media-edit-note { min-height: 1.4em; margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.media-edit-note.bad { color: #ff8aa8; }
+.media-dlg-body .confirm-acts { margin-top: 4px; }

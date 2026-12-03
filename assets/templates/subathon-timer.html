@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-<script src="https://www.overlaify.com/sdk/v1/overlaify.js"></script>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><script src="https://www.overlaify.com/sdk/v1/overlaify.js"></script>
 <meta charset="utf-8">
 <title>Subathon Timer</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -62,65 +62,69 @@
   document.getElementById('label').textContent = Overlaify.param('label', 'Subathon');
   const PER_SUB = Overlaify.param('sub', 300), PER_100_BITS = Overlaify.param('bits', 60);
   const MAX = Overlaify.param('max', 0) * 3600e3;
-  const KEY = `overlaify-subathon-${Overlaify.channel || 'preview'}`;
   const fmt = s => { s = Math.max(0, Math.round(s)); return Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
   document.getElementById('rules').innerHTML = [PER_SUB && `sub +${fmt(PER_SUB).replace(/^0:/, '')}`, PER_100_BITS && `100 bits +${fmt(PER_100_BITS).replace(/^0:/, '')}`].filter(Boolean).map(r => `<span>${esc(r)}</span>`).join('');
 
-  // state: end = timestamp the timer hits zero; while paused, left = ms remaining.
-  let st = null;
+  // The clock lives in the store, so an OBS refresh keeps it: end = when it hits zero; while paused, left = ms remaining.
+  // ?reset= starts over when its value differs from the one the clock started with.
   const RESET = Overlaify.param('reset', '');
-  if (!Overlaify.isTest) { try { st = JSON.parse(localStorage.getItem(KEY)); } catch (e) {} }
-  if (st && RESET && st.reset !== RESET) st = null;
-  if (!st) st = { end: Date.now() + Overlaify.param('hours', 4) * 3600e3, started: Date.now(), paused: false, left: 0, reset: RESET };
-  const save = () => { if (Overlaify.isTest) return; try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
-  save();
-  const left = () => st.paused ? st.left : st.end - Date.now();
+  const start = () => ({ end: Overlaify.now() + Overlaify.param('hours', 4) * 3600e3, started: Overlaify.now(), paused: false, left: 0, reset: RESET });
+  const leftOf = s => s.paused ? s.left : s.end - Overlaify.now();
+
+  function add(s, sec, why) {
+    if (!sec || leftOf(s) <= 0 && !s.paused) return;
+    let ms = sec * 1000;
+    if (MAX && sec > 0) ms = Math.min(ms, s.started + MAX - (Overlaify.now() + leftOf(s)));
+    if (ms <= 0 && sec > 0) return;
+    if (s.paused) s.left = Math.max(0, s.left + ms); else s.end += ms;
+    Overlaify.fx('added', { ms, why: why || '' });
+  }
+  const mult = t => t === '3' ? 5 : t === '2' ? 2 : 1;
+  const store = Overlaify.store({
+    version: 1,
+    state: start,
+    actions: {
+      add: (s, min, ev) => add(s, Number(min || 0) * 60, ev && ev.by ? 'added by ' + ev.by : ''),
+      remove: (s, min) => add(s, -Number(min || 0) * 60, ''),
+      pause: s => { if (!s.paused) { s.left = Math.max(0, leftOf(s)); s.paused = true; } },
+      resume: s => { if (s.paused) { s.end = Overlaify.now() + s.left; s.paused = false; } },
+      restart: () => start()
+    },
+    events: {
+      sub: (s, e) => add(s, PER_SUB * mult(e.tier), e.name),
+      gift: (s, e) => add(s, PER_SUB * mult(e.tier), e.name),
+      // A gift bomb is followed by one 'gift' event per sub; only simulations need the bulk add.
+      giftbomb: (s, e) => { if (e.simulated) add(s, PER_SUB * (Number(e.count) || 0) * mult(e.tier), e.name); },
+      cheer: (s, e) => add(s, PER_100_BITS * (Number(e.bits) || 0) / 100, e.name),
+      // Mods and the broadcaster can change the clock from chat.
+      chat(s, e) {
+        if (!(e.isMod || e.isBroadcaster || e.user === Overlaify.channel)) return;
+        const m = String(e.message || '').trim().toLowerCase().match(/^!subathon\s+(add|remove|pause|resume)\s*(\d+)?/);
+        if (m) store.actions[m[1]](s, m[2], { by: e.name });
+      }
+    },
+    status: s => ({ left: Math.max(0, Math.round(leftOf(s) / 1000)), paused: s.paused })
+  });
+  if (RESET && store.getState().reset !== RESET) store.reset();
 
   const box = document.getElementById('box'), time = document.getElementById('time'), state = document.getElementById('state');
   function render() {
-    const l = left();
+    const s = store.getState(), l = leftOf(s);
     time.textContent = fmt(l / 1000);
-    box.classList.toggle('paused', st.paused);
+    box.classList.toggle('paused', s.paused);
     box.classList.toggle('over', l <= 0);
-    state.textContent = st.paused ? 'PAUSED' : l <= 0 ? 'SUBATHON OVER' : '';
+    state.textContent = s.paused ? 'PAUSED' : l <= 0 ? 'SUBATHON OVER' : '';
   }
+  store.subscribe(render);
   (function tick() { render(); setTimeout(tick, 250); })();
-
-  function add(sec, why) {
-    if (!sec || left() <= 0 && !st.paused) return;
-    let ms = sec * 1000;
-    if (MAX && sec > 0) ms = Math.min(ms, st.started + MAX - (Date.now() + left()));
-    if (ms <= 0 && sec > 0) return;
-    if (st.paused) st.left = Math.max(0, st.left + ms); else st.end += ms;
-    save(); render();
+  Overlaify.on('fx:added', e => {
+    const { ms, why } = e.data;
     box.classList.remove('bump'); void box.offsetWidth; box.classList.add('bump');
     const a = document.createElement('div');
     a.className = 'add';
     a.innerHTML = `${ms > 0 ? '+' : '−'}${esc(fmt(Math.abs(ms) / 1000).replace(/^0:/, ''))}${why ? `<small>${esc(why)}</small>` : ''}`;
     box.appendChild(a); setTimeout(() => a.remove(), 1900);
     if (ms > 0) Overlaify.chime('coin', 0.15);
-  }
-  const mult = t => t === '3' ? 5 : t === '2' ? 2 : 1;
-  Overlaify.on('sub', e => add(PER_SUB * mult(e.tier), e.name));
-  Overlaify.on('gift', e => add(PER_SUB * mult(e.tier), e.name));
-  // A gift bomb is followed by one 'gift' event per sub; only simulations need the bulk add.
-  Overlaify.on('giftbomb', e => e.simulated && add(PER_SUB * e.count * mult(e.tier), e.name));
-  Overlaify.on('cheer', e => add(PER_100_BITS * e.bits / 100, e.name));
-
-  // Actions, from the control panel or from mods in chat.
-  Overlaify.action('add', (min, ev) => add(Number(min || 0) * 60, ev.by ? 'added by ' + ev.by : ''));
-  Overlaify.action('remove', min => add(-Number(min || 0) * 60, ''));
-  Overlaify.action('pause', () => { if (!st.paused) { st.left = Math.max(0, left()); st.paused = true; save(); render(); } });
-  Overlaify.action('resume', () => { if (st.paused) { st.end = Date.now() + st.left; st.paused = false; save(); render(); } });
-  Overlaify.action('restart', () => {
-    st = { end: Date.now() + Overlaify.param('hours', 4) * 3600e3, started: Date.now(), paused: false, left: 0, reset: RESET };
-    save(); render();
-  });
-
-  Overlaify.on('chat', e => {
-    if (!(e.isMod || e.isBroadcaster || e.user === Overlaify.channel)) return;
-    const m = e.message.trim().toLowerCase().match(/^!subathon\s+(add|remove|pause|resume)\s*(\d+)?/);
-    if (m) Overlaify.dispatch(m[1], m[2], { by: e.name });
   });
 </script>
 </body>

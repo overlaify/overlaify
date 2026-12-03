@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <!-- Deliberately quiet: a dim, low-contrast dusk landscape so overlays on top stand out. -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#110d22"/>
+      <stop offset=".45" stop-color="#21173a"/>
+      <stop offset=".7" stop-color="#3a2546"/>
+      <stop offset=".8" stop-color="#4a2e4a"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="1260" cy="640" r="620" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7a4a5c" stop-opacity=".45"/>
+      <stop offset="1" stop-color="#7a4a5c" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#17112a"/><stop offset="1" stop-color="#0a0812"/></linearGradient>
+    <radialGradient id="vig" cx=".5" cy=".5" r=".75"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".55"/></radialGradient>
+  </defs>
+
+  <rect width="1920" height="1080" fill="url(#sky)"/>
+  <rect width="1920" height="1080" fill="url(#glow)"/>
+
+  <!-- far + mid hills -->
+  <path d="M0 640 L120 580 L230 610 L380 540 L520 600 L640 565 L760 615 L900 580 L1040 640 L1180 610 L1320 650 L1480 585 L1620 625 L1760 570 L1920 610 L1920 780 L0 780 Z" fill="#33223f"/>
+  <path d="M0 710 L90 665 L200 700 L340 630 L470 690 L600 655 L720 705 L860 670 L1000 725 L1150 700 L1300 735 L1430 680 L1580 715 L1700 665 L1840 700 L1920 680 L1920 840 L0 840 Z" fill="#251a35"/>
+
+  <!-- ground -->
+  <path d="M0 830 Q480 795 960 805 Q1440 795 1920 830 L1920 1080 L0 1080 Z" fill="url(#ground)"/>
+
+  <rect width="1920" height="1080" fill="url(#vig)"/>
+</svg>

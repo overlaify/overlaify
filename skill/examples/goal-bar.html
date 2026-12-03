@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-<script src="https://www.overlaify.com/sdk/v1/overlaify.js"></script>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><script src="https://www.overlaify.com/sdk/v1/overlaify.js"></script>
 <meta charset="utf-8">
 <title>Liquid Goal Bar</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -51,39 +51,50 @@
   // ?type=subs|bits|follows  &goal=50  &start=0  &label=Sub%20goal  &color=%23ff4f8b
   const TYPE = Overlaify.param('type', 'subs');
   const GOAL = Overlaify.param('goal', TYPE === 'bits' ? 10000 : 50);
-  const KEY = `overlaify-goal-${Overlaify.channel}-${TYPE}-${GOAL}`;
   const defaultLabel = { subs: 'Sub goal', bits: 'Bits goal', follows: 'Follower goal' }[TYPE] || 'Goal';
   document.getElementById('label').textContent = Overlaify.param('label', defaultLabel);
   document.documentElement.style.setProperty('--c', Overlaify.param('color', '#ff4f8b'));
 
-  let value = Overlaify.param('start', 0);
-  try { const saved = Number(localStorage.getItem(KEY)); if (saved > value) value = saved; } catch (e) {}
+  // Progress lives in the store, so it survives an OBS refresh.
+  function add(s, n) {
+    if (!(n > 0)) return;
+    const was = s.value < GOAL;
+    s.value += n;
+    Overlaify.fx('bump', { done: was && s.value >= GOAL });
+  }
+  const events = {};
+  if (TYPE === 'subs') {
+    events.sub = s => add(s, 1);
+    events.gift = s => add(s, 1);
+    // giftbomb is followed by individual 'gift' events from Twitch; count it only for simulations
+    events.giftbomb = (s, e) => { if (e.simulated) add(s, Number(e.count) || 0); };
+  } else if (TYPE === 'bits') {
+    events.cheer = (s, e) => add(s, Number(e.bits) || 0);
+  } else if (TYPE === 'follows') {
+    events.follow = s => add(s, 1);
+  }
+  const store = Overlaify.store({
+    version: 1,
+    state: () => ({ value: Math.max(0, Overlaify.param('start', 0)) }),
+    actions: {
+      add: (s, n) => add(s, Number(n) || 0),
+      set: (s, n) => { s.value = Math.max(0, Number(n) || 0); Overlaify.fx('bump', {}); },
+      reset: s => { s.value = 0; Overlaify.fx('bump', {}); }
+    },
+    events,
+    status: s => ({ value: s.value, goal: GOAL })
+  });
 
   const fill = document.getElementById('fill'), count = document.getElementById('count'), track = document.getElementById('track');
-  function render(bump) {
-    const pct = Math.min(100, value / GOAL * 100);
-    fill.style.width = pct + '%';
-    count.textContent = `${value.toLocaleString()} / ${GOAL.toLocaleString()}`;
-    document.getElementById('w').classList.toggle('done', value >= GOAL);
-    if (bump) { track.classList.remove('bump'); void track.offsetWidth; track.classList.add('bump'); }
-    try { localStorage.setItem(KEY, String(value)); } catch (e) {}
-  }
-  function add(n) { if (n > 0) { const was = value < GOAL; value += n; render(true); if (was && value >= GOAL) Overlaify.chime('fanfare'); } }
-  Overlaify.action('add', n => add(Number(n) || 0));
-  Overlaify.action('set', n => { value = Math.max(0, Number(n) || 0); render(true); });
-  Overlaify.action('reset', () => { value = 0; render(true); });
-
-  if (TYPE === 'subs') {
-    Overlaify.on('sub', () => add(1));
-    Overlaify.on('gift', () => add(1));
-    // giftbomb is followed by individual 'gift' events from Twitch; count it only for simulations
-    Overlaify.on('giftbomb', e => e.simulated && add(e.count));
-  } else if (TYPE === 'bits') {
-    Overlaify.on('cheer', e => add(e.bits));
-  } else if (TYPE === 'follows') {
-    Overlaify.on('follow', () => add(1));
-  }
-  render(false);
+  store.render(s => {
+    fill.style.width = Math.min(100, s.value / GOAL * 100) + '%';
+    count.textContent = `${s.value.toLocaleString()} / ${GOAL.toLocaleString()}`;
+    document.getElementById('w').classList.toggle('done', s.value >= GOAL);
+  });
+  Overlaify.on('fx:bump', e => {
+    track.classList.remove('bump'); void track.offsetWidth; track.classList.add('bump');
+    if (e.data.done) Overlaify.chime('fanfare');
+  });
 </script>
 </body>
 </html>

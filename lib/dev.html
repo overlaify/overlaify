@@ -4,134 +4,150 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Overlaify dev</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<!-- The site's own stylesheet and panels (assets/ui, copied from overlaify.com's checkout by `npm run sync`). -->
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/actions.css">
+<link rel="stylesheet" href="/assets/properties.css">
+<link rel="stylesheet" href="/assets/media.css">
 <style>
-  :root {
-    --bg: #0b0a10; --panel: #15131d; --line: #2a2735; --text: #f1eff7; --dim: #9a95ab;
-    --accent: #c6ff3d; --err: #ff5d73; --warn: #ffb547; --ok: #4dffa6;
-    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color-scheme: dark;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); }
-  header { display: flex; align-items: center; gap: 14px; padding: 12px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-  header b { font-size: 15px; }
-  header b span { color: var(--accent); }
-  #file { color: var(--dim); font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
-  .pill { padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 600; border: 1px solid var(--line); }
-  .pill.ok { color: var(--ok); border-color: #1f5c40; }
-  .pill.err { color: var(--err); border-color: #6a2431; }
-  .pill.warn { color: var(--warn); border-color: #6a4a1c; }
-  #obs { margin-left: auto; color: var(--dim); font-size: 13px; }
-  #obs.on { color: var(--ok); }
-  /* The page fits the window: the preview column and the tab panes scroll on their own. */
-  body { display: flex; flex-direction: column; height: 100vh; }
-  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; padding: 20px; }
-  main > div { min-height: 0; overflow-y: auto; }
-  @media (max-width: 900px) { body { display: block; height: auto; } main { grid-template-columns: 1fr; } main > div { overflow: visible; } }
-  .stage { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; border: 1px solid var(--line);
-    background: repeating-conic-gradient(#1b1924 0 25%, #14121b 0 50%) 0 0 / 32px 32px; }
-  .stage.dark { background: #26222f; }
-  /* A frame whose color scheme differs from the overlay's is painted opaque; light matches overlays, so it stays see-through. */
-  .stage iframe { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; border: 0; transform-origin: 0 0; background: transparent; color-scheme: light; }
-  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
-  .chat-form { flex-wrap: nowrap; }
-  .chat-form input { flex: 1; }
-  button, .key { font: inherit; font-weight: 600; color: var(--text); background: #221f2c; border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; cursor: pointer; }
-  button:hover { border-color: #4a4560; }
-  button.primary { background: var(--accent); color: #0b0a10; border-color: var(--accent); }
-  button.secondary { background: transparent; }
-  button.danger { color: var(--err); }
-  button.armed { background: var(--err); color: #0b0a10; }
-  label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--dim); margin-left: 6px; }
-  aside { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
-  .tabbed { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  @media (max-width: 900px) { .tabbed { flex: none; } }
-  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
-  section h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
-  section h3 { margin: 12px 0 6px; font-size: 12px; color: var(--dim); font-weight: 600; }
-  .tabbed { padding: 0; }
-  .tabs { display: flex; border-bottom: 1px solid var(--line); }
-  .tabs button { flex: 1; border: 0; border-radius: 0; background: transparent; color: var(--dim); padding: 11px 12px; font-size: 13px;
-    text-transform: uppercase; letter-spacing: .06em; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  /* The page fits the window like the overlay's page on the site: each column scrolls on its own. */
+  body { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+  .bar { flex: none; display: flex; align-items: center; gap: 12px; padding: 0 24px; height: 58px; border-bottom: 1px solid var(--line); background: rgba(11,10,16,.78); }
+  .bar .name { font: 800 17px var(--display); letter-spacing: -.02em; }
+  .bar .name span { color: var(--lime); }
+  .bar .file { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13px var(--mono); color: var(--muted); }
+  .pill { flex: none; padding: 3px 10px; border-radius: 99px; font: 600 12px var(--body); border: 1px solid var(--line); cursor: help; }
+  .pill.ok { color: #4dffa6; border-color: #1f5c40; }
+  .pill.err { color: #ff5d73; border-color: #6a2431; }
+  .pill.warn { color: #ffb547; border-color: #6a4a1c; }
+  .bar .obs { margin-left: auto; flex: none; font-size: 13px; color: var(--muted); }
+  .bar .obs.on { color: var(--lime); }
+
+  .layout { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 22px; padding: 20px 24px 24px; }
+  .main, .rail { min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .main { display: flex; flex-direction: column; }
+  .stage-wrap { flex: 1; min-height: 0; container-type: size; display: flex; flex-direction: column; align-items: center; }
+  .stage-wrap > * { width: max(320px, min(100cqw, (100cqh - 170px) * 16 / 9)); }
+  .stage { flex: none; }
+  .stage.checker .game { background: repeating-conic-gradient(#15121d 0 25%, #1b1726 0 50%) 0 0 / 28px 28px; }
+  .stage.checker .game::after { display: none; }
+  .test-row { display: flex; align-items: center; gap: 10px; min-width: 0; margin-top: 10px; }
+  .test-lbl { flex: none; min-width: 70px; font: 600 10.5px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--lime); }
+  .test-row .tests { flex: 1; min-width: 0; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+  .tests .test { flex: 1 0 auto; height: 40px; padding: 0 12px; gap: 5px; font-size: 13.5px; }
+  .chat-row input[type=text] { flex: 1; min-width: 0; height: 40px; padding: 0 12px; font: 400 14px var(--body); color: var(--text); background: var(--bg-2); border: 1px solid var(--line); border-radius: 10px; }
+  .chat-row input[type=text]:focus { outline: none; border-color: var(--violet); }
+  .chat-row .test { flex: none; height: 40px; padding: 0 12px; font-size: 13.5px; }
+  .chat-row .send { border-color: transparent; background: var(--violet); color: #fff; }
+  .stage-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .stage-tools label { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted); cursor: pointer; }
+  .stage-tools input { accent-color: var(--lime); }
+
+  .rail { display: flex; flex-direction: column; gap: 14px; }
+  .panel { padding: 18px; }
+  .tabs { display: flex; gap: 2px; margin: -6px -18px 16px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+  .tabs button { display: inline-flex; align-items: center; gap: 6px; padding: 8px 8px 12px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; color: var(--muted); font: 800 16px var(--display); letter-spacing: -.01em; cursor: pointer; }
   .tabs button:hover { color: var(--text); }
-  .tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
-  .tabs button small { color: var(--dim); font-weight: 500; margin-left: 4px; }
-  .pane { padding: 14px; flex: 1; min-height: 0; overflow-y: auto; }
+  .tabs button[aria-selected=true] { color: var(--text); border-bottom-color: var(--lime); }
+  .tabs small { font: 500 11px var(--mono); color: var(--muted); }
   .pane[hidden] { display: none; }
-  .pane > h3:first-child { margin-top: 0; }
-  .empty { color: var(--dim); font-size: 13px; margin: 0; }
-  .keys { display: flex; flex-wrap: wrap; gap: 8px; }
-  .act { display: flex; gap: 6px; align-items: center; }
-  .act.wide { flex-basis: 100%; }
-  .act input, .act select { width: 90px; }
-  .field { display: grid; gap: 4px; margin-bottom: 10px; }
-  .field > span { font-size: 13px; }
-  .field small { color: var(--dim); font-size: 12px; }
-  input, select { font: inherit; color: var(--text); background: #0f0e15; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; min-width: 0; }
-  input[type=color] { width: 44px; height: 32px; padding: 2px; }
-  input[type=range] { flex: 1; }
-  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .swatch { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); cursor: pointer; padding: 0; }
-  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-  .seg button { border: 0; border-radius: 0; background: transparent; }
-  .seg button.on { background: var(--accent); color: #0b0a10; }
-  .url { display: flex; gap: 6px; }
-  .url input { flex: 1; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
-  ol { margin: 8px 0 0; padding-left: 18px; color: var(--dim); font-size: 13px; }
-  #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--accent); color: #0b0a10; font-weight: 600;
-    padding: 9px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; }
-  #toast.on { opacity: 1; }
+  .pad { display: flex; flex-direction: column; gap: 14px; }
+  .keys-note, .pane > .foot { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  .keys-note[hidden] { display: none; }
+  .pane > .foot { margin-top: 12px; }
+  .actions .none { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
+  .side-box { padding: 14px 16px; }
+  .side-box h4 { margin: 0 0 10px; font: 600 11px/1.2 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  .side-box p { margin: 8px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+  .line { display: flex; gap: 8px; }
+  .line input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; font: 500 13px var(--mono); color: var(--text); background: var(--bg-2); border: 1px solid var(--line); border-radius: 8px; }
+  .line input:focus { outline: none; border-color: var(--violet); }
+  @media (max-width: 1020px) {
+    body { height: auto; display: block; }
+    .layout { grid-template-columns: 1fr; }
+    .main, .rail { overflow: visible; }
+    .stage-wrap { container-type: normal; }
+    .stage-wrap > * { width: 100%; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <b>overlaify <span>dev</span></b>
-  <span id="file"></span>
-  <span id="spec" class="pill"></span>
-  <span id="obs">OBS: not connected</span>
+<header class="bar">
+  <span class="logo-mark"></span>
+  <span class="name">overlaify <span>dev</span></span>
+  <span class="file" id="file"></span>
+  <span class="pill" id="spec"></span>
+  <span class="obs" id="obs">OBS: not connected</span>
 </header>
-<main>
-  <div>
-    <div class="stage" id="stage"><iframe id="frame" title="Overlay preview"></iframe></div>
-    <div class="bar" id="events"></div>
-    <div class="bar">
-      <label class="check"><input type="checkbox" id="auto"> Random test events</label>
-      <label class="check"><input type="checkbox" id="dark"> Dark background</label>
-    </div>
-    <form class="bar chat-form" id="chatForm">
-      <input type="text" id="chatMessage" aria-label="Test chat message" placeholder="Type a test chat message…" required>
-      <button type="submit" class="primary">Send</button>
-    </form>
-  </div>
-  <aside>
-    <section class="tabbed">
-      <div class="tabs" role="tablist">
-        <button role="tab" data-tab="settings">Properties</button>
-        <button role="tab" data-tab="actions">Controls</button>
-        <button role="tab" data-tab="obsTab">Add to OBS</button>
+
+<div class="layout">
+  <div class="main">
+    <div class="stage-wrap">
+      <div class="stage" id="stage"><div class="game"></div><iframe id="frame" title="Overlay preview"></iframe></div>
+      <div class="test-row">
+        <span class="test-lbl">Simulate</span>
+        <div class="tests" id="events"></div>
       </div>
-      <div class="pane" id="settings" role="tabpanel"></div>
-      <div class="pane" id="actions" role="tabpanel"></div>
-      <div class="pane" id="obsTab" role="tabpanel">
-        <div class="url"><input id="obsUrl" readonly><button id="copy">Copy</button></div>
-        <ol>
-          <li>OBS → Sources → + → Browser.</li>
-          <li>Paste the URL; width 1920, height 1080.</li>
-          <li>Controls and properties here reach it live; saving the file reloads it.</li>
-        </ol>
+      <form class="test-row chat-row" id="chatForm">
+        <label class="test-lbl" for="chatMessage">Chat</label>
+        <input type="text" id="chatMessage" maxlength="500" autocomplete="off" placeholder="Type a chat message, like !hello" required>
+        <button type="submit" class="test send">Send</button>
+      </form>
+      <div class="stage-tools">
+        <label><input type="checkbox" id="auto"> Random test events</label>
+        <button class="chip" id="bgBtn" type="button" title="Switch preview background">Game bg</button>
+      </div>
+    </div>
+  </div>
+
+  <aside class="rail">
+    <section class="card panel">
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" data-tab="control" aria-controls="paneControl"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" x2="10" y1="11" y2="11"/><line x1="8" x2="8" y1="9" y2="13"/><line x1="15" x2="15.01" y1="12" y2="12"/><line x1="18" x2="18.01" y1="10" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"/></svg>Control</button>
+        <button type="button" role="tab" data-tab="media" aria-controls="paneMedia"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>Media</button>
+        <button type="button" role="tab" data-tab="props" aria-controls="paneProps"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg>Properties</button>
+      </div>
+      <div class="pane" id="paneControl" role="tabpanel">
+        <section class="pad">
+          <div id="screen" role="status"></div>
+          <div class="actions live-keys" id="actions"></div>
+          <p class="keys-note" id="actionsNote">Keys reach the preview here and every copy running in OBS.</p>
+        </section>
+      </div>
+      <div class="pane" id="paneMedia" role="tabpanel" hidden>
+        <div class="media-list" id="mediaList"></div>
+      </div>
+      <div class="pane" id="paneProps" role="tabpanel" hidden>
+        <div class="fields" id="fields"></div>
+        <p class="foot">Saved next to the file in .overlaify/. The preview and OBS reload with the change.</p>
       </div>
     </section>
+    <section class="card side-box">
+      <h4>Twitch channel</h4>
+      <div class="line"><input id="channel" type="text" placeholder="your_channel" autocomplete="off" spellcheck="false" aria-label="Twitch channel"></div>
+      <p>Real chat, subs, bits and raids from this channel.</p>
+    </section>
+    <section class="card side-box">
+      <h4>Add to OBS</h4>
+      <div class="line"><input id="obsUrl" readonly aria-label="OBS URL"><button class="btn btn-sm btn-primary" id="copy" type="button">Copy</button></div>
+      <p>OBS → Sources → + → Browser, width 1920, height 1080. Saving the file reloads it.</p>
+    </section>
   </aside>
-</main>
-<div id="toast"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="/assets/actions.js"></script>
+<script src="/assets/properties.js"></script>
+<script src="/assets/media.js"></script>
+<script src="/assets/live.js"></script>
 <script>
 (function () {
   var $ = function (id) { return document.getElementById(id); };
-  var frame = $('frame'), state = null, saveTimer = null;
-  var EVENTS = [['follow', 'Follow'], ['sub', 'Sub'], ['gift', 'Gift sub'], ['giftbomb', 'Gift ×10', { count: 10 }], ['cheer', 'Bits'], ['raid', 'Raid']];
-  var SOUND = [
-    { key: 'volume', label: 'Volume', type: 'range', min: 0, max: 1, step: 0.05, default: 0.25, group: 'Sound' },
-    { key: 'mute', label: 'Mute sounds', type: 'toggle', default: false, group: 'Sound' }
-  ];
+  var A = window.OverlayActions, frame = $('frame');
+  var state = null, settings = {}, presence = { overlays: 0, obs: 0 }, frameStatus;
+  var EVENTS = [['sub', '⭐ Sub'], ['gift', '🎁 Gift sub'], ['giftbomb', '🎁 Gift ×10', { count: 10 }], ['cheer', '💎 Bits'], ['raid', '🚀 Raid']];
 
   function el(tag, cls, text) {
     var e = document.createElement(tag);
@@ -140,8 +156,8 @@
     return e;
   }
   function toast(msg) {
-    var t = $('toast'); t.textContent = msg; t.classList.add('on');
-    clearTimeout(toast.t); toast.t = setTimeout(function () { t.classList.remove('on'); }, 2200);
+    var t = $('toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toast.t); toast.t = setTimeout(function () { t.classList.remove('show'); }, 2200);
   }
   function api(path, body) {
     return fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}).then(function (r) { return r.json(); });
@@ -149,16 +165,17 @@
 
   /* ---------- preview ---------- */
   function fit() { frame.style.transform = 'scale(' + ($('stage').clientWidth / 1920) + ')'; }
-  function loadFrame() { frame.src = '/overlay' + ($('auto').checked ? '?test=1' : ''); }
-  function simulate(type, data) {
-    frame.contentWindow.postMessage({ __overlaify: 'simulate', type: type, data: data }, '*');
-  }
-  window.addEventListener('resize', fit);
+  function loadFrame() { frameStatus = undefined; paintStatus(); frame.src = '/overlay' + ($('auto').checked ? '?test=1' : ''); }
+  function simulate(type, data) { frame.contentWindow.postMessage({ __overlaify: 'simulate', type: type, data: data }, '*'); }
+  new ResizeObserver(fit).observe($('stage'));
   $('auto').onchange = loadFrame;
-  $('dark').onchange = function () { $('stage').classList.toggle('dark', this.checked); };
-
+  $('bgBtn').onclick = function () {
+    var checker = $('stage').classList.toggle('checker');
+    this.textContent = checker ? 'Transparent bg' : 'Game bg';
+  };
   EVENTS.forEach(function (e) {
-    var b = $('events').appendChild(el('button', null, e[1]));
+    var b = $('events').appendChild(el('button', 'test', e[1]));
+    b.type = 'button';
     b.onclick = function () { simulate(e[0], e[2]); };
   });
   $('chatForm').onsubmit = function (e) {
@@ -174,26 +191,26 @@
     if (!d || e.source !== frame.contentWindow) return;
     if (d.__overlaify === 'simulated' && !d.handled) toast('This overlay ignores ' + d.type + ' events');
     if (d.__overlaify === 'acted' && !d.handled) toast('No handler for “' + d.name + '” in the preview');
+    if (d.__overlaify === 'status') { frameStatus = d.status; paintStatus(); }
   });
 
-  /* ---------- tabs: properties | controls ---------- */
+  /* ---------- tabs: control | media | properties ---------- */
   function showTab(name) {
     [].forEach.call(document.querySelectorAll('.tabs button'), function (b) {
       var on = b.dataset.tab === name;
-      b.classList.toggle('on', on); b.setAttribute('aria-selected', on);
-      $(b.dataset.tab).hidden = !on;
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+      $(b.getAttribute('aria-controls')).hidden = !on;
     });
     try { localStorage.setItem('overlaify-dev-tab', name); } catch (e) {}
   }
   [].forEach.call(document.querySelectorAll('.tabs button'), function (b) { b.onclick = function () { showTab(b.dataset.tab); }; });
   var savedTab = null;
   try { savedTab = localStorage.getItem('overlaify-dev-tab'); } catch (e) {}
-  showTab(savedTab === 'actions' || savedTab === 'obsTab' ? savedTab : 'settings');
-  // The Controls tab shows how many keys the overlay has.
-  function countTab(n) {
-    var b = document.querySelector('.tabs [data-tab=actions]');
-    b.textContent = 'Controls';
-    if (n) b.appendChild(el('small', null, String(n)));
+  showTab(savedTab === 'media' || savedTab === 'props' ? savedTab : 'control');
+  function count(tab, n) {
+    var b = document.querySelector('.tabs [data-tab=' + tab + ']'), s = b.querySelector('small');
+    if (!s) s = b.appendChild(el('small'));
+    s.textContent = n ? String(n) : '';
   }
 
   /* ---------- spec check ---------- */
@@ -207,141 +224,64 @@
       || 'No problems. Ready for OBS and Overlaify.';
   }
 
-  /* ---------- action keys ---------- */
-  function optionsOf(list) {
-    return (list || []).map(function (o) {
-      return o && typeof o === 'object' ? { value: String(o.value), label: String(o.label == null ? o.value : o.label) } : { value: String(o), label: String(o) };
-    });
+  /* ---------- control: the status screen and the keys ---------- */
+  var scr = window.LiveControl.screen($('screen'));
+  // What the preview reports about itself (its store's status); the lights say whether OBS runs it.
+  function paintStatus() {
+    var p = { overlays: presence.overlays, obs: presence.obs };
+    scr.lights(true, p);
+    if (frameStatus !== undefined && frameStatus !== null) scr.paint(true, { overlays: 1, obs: p.obs, status: frameStatus }, 'PREVIEW');
+    else if (p.obs) scr.paint(true, p);
+    else scr.blank();
   }
-  function grouped(list) {
-    var out = [], by = {};
-    list.forEach(function (x) {
-      var g = x.group ? String(x.group) : '';
-      if (!by[g]) out.push(by[g] = { name: g, items: [] });
-      by[g].items.push(x);
-    });
-    return out;
-  }
-  function sendAction(a, value) {
-    frame.contentWindow.postMessage({ __overlaify: 'action', name: a.name, value: value }, '*');
-    api('/api/action', { name: a.name, value: value }).then(function (d) {
-      toast((a.label || a.name) + ' → preview' + (d.to ? ' + ' + d.to + ' in OBS' : ''));
+  function sendKey(name, value, a) {
+    frame.contentWindow.postMessage({ __overlaify: 'action', name: name, value: value }, '*');
+    api('/api/action', { name: name, value: value }).then(function (d) {
+      scr.receipt(((a && a.label) || name) + (presence.obs ? ' · preview + OBS' : ''));
     });
   }
   function renderActions(actions) {
-    var box = $('actions'); box.textContent = '';
+    var box = $('actions');
+    box.innerHTML = '';
     actions = (actions || []).filter(function (a) { return a && a.name; });
-    countTab(actions.length);
-    if (!actions.length) return box.appendChild(el('p', 'empty', 'No actions in the manifest.'));
-    grouped(actions).forEach(function (g) {
-      if (g.name) box.appendChild(el('h3', null, g.name));
-      var keys = box.appendChild(el('div', 'keys'));
-      g.items.forEach(function (a) {
-        var row = keys.appendChild(el('div', 'act' + (a.input || a.wide ? ' wide' : '')));
-        var b = row.appendChild(el('button', a.style === 'secondary' || a.style === 'danger' ? a.style : 'primary', a.label || a.name));
-        var input = null, armed = null;
-        if (a.input) {
-          if (a.input.type === 'select') {
-            input = row.appendChild(el('select'));
-            optionsOf(a.input.options).forEach(function (o) { var op = input.appendChild(el('option', null, o.label)); op.value = o.value; });
-          } else {
-            input = row.appendChild(el('input'));
-            input.type = a.input.type === 'number' ? 'number' : 'text';
-            ['min', 'max', 'step'].forEach(function (k) { if (a.input[k] != null) input[k] = a.input[k]; });
-          }
-          if (a.input.default != null) input.value = a.input.default;
-          if (a.input.label) input.title = a.input.label;
-        }
-        b.onclick = function () {
-          if (a.confirm && !armed) {
-            b.classList.add('armed');
-            b.textContent = typeof a.confirm === 'string' ? a.confirm : 'Sure? Press again';
-            armed = setTimeout(disarm, 3000);
-            return;
-          }
-          disarm();
-          sendAction(a, input ? (a.input.type === 'number' ? Number(input.value) || 0 : input.value) : undefined);
-        };
-        function disarm() { clearTimeout(armed); armed = null; b.classList.remove('armed'); b.textContent = a.label || a.name; }
-      });
-    });
+    count('control', actions.length);
+    $('actionsNote').hidden = !actions.length;
+    if (!actions.length) return box.appendChild(el('p', 'none', 'This overlay has no action keys.'));
+    A.renderKeys(box, actions, sendKey);
   }
 
-  /* ---------- properties ---------- */
-  // The manifest's properties; overlays from before the rename list them under "settings".
-  function propertiesOf(m) {
-    var list = m && ('properties' in m ? m.properties : m.settings);
-    return Array.isArray(list) ? list : [];
-  }
-  // Values are saved as strings, which the overlay reads with Overlaify.param(); a value equal to its default isn't saved.
-  var values = {};
+  /* ---------- media ---------- */
+  var mediaPanel = window.OverlayMedia.mount($('mediaList'), {
+    toast: toast,
+    // The server reloads the preview and OBS after a change.
+    onChange: function () {},
+    previewUrl: function () { return '/overlay'; }
+  });
+
+  /* ---------- properties and channel ---------- */
+  // Values are saved as strings, which the overlay reads with Overlaify.param(); the channel is saved with them.
+  var saveTimer = null;
   function save() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(function () { api('/api/settings', { settings: values }); }, 300);
+    saveTimer = setTimeout(function () { api('/api/settings', { settings: settings }); }, 300);
   }
-  function setValue(s, v) {
-    v = v == null ? '' : String(v);
-    if (v === '' || v === String(s.default == null ? '' : s.default)) delete values[s.key]; else values[s.key] = v;
+  function renderFields() {
+    var config = Object.assign({}, settings);
+    delete config.channel;
+    var list = window.OverlayProperties.listFor(state.manifest, [], config);
+    window.OverlayProperties.render($('fields'), list, config, function (next) {
+      var channel = settings.channel;
+      settings = Object.assign({}, next);
+      if (channel) settings.channel = channel;
+      save();
+    }, 'This overlay has no properties.');
+    count('props', ((state.manifest && state.manifest.properties) || []).length);
+  }
+  $('channel').oninput = function () {
+    var v = this.value.trim().replace(/^@/, '');
+    if (v) settings.channel = v; else delete settings.channel;
     save();
-  }
-  function field(box, s) {
-    var f = box.appendChild(el('div', 'field'));
-    f.appendChild(el('span', null, s.label || s.key));
-    var cur = values[s.key] != null ? values[s.key] : (s.default == null ? '' : String(s.default));
-    var ctl = f.appendChild(el('div', 'row')), i;
-    switch (s.type) {
-      case 'toggle':
-        i = ctl.appendChild(el('input')); i.type = 'checkbox';
-        i.checked = cur === 'true' || cur === '1';
-        i.onchange = function () { setValue(s, i.checked ? 'true' : 'false'); };
-        break;
-      case 'color':
-        i = ctl.appendChild(el('input')); i.type = 'color'; i.value = /^#[0-9a-f]{6}$/i.test(cur) ? cur : '#000000';
-        i.oninput = function () { setValue(s, i.value); };
-        (s.swatches || []).forEach(function (c) {
-          var w = ctl.appendChild(el('button', 'swatch')); w.style.background = c; w.title = c;
-          w.onclick = function () { i.value = c; setValue(s, c); };
-        });
-        break;
-      case 'select':
-        i = ctl.appendChild(el('select'));
-        optionsOf(s.options).forEach(function (o) { var op = i.appendChild(el('option', null, o.label)); op.value = o.value; });
-        i.value = cur; i.onchange = function () { setValue(s, i.value); };
-        break;
-      case 'segmented':
-        var seg = ctl.appendChild(el('div', 'seg'));
-        optionsOf(s.options).forEach(function (o) {
-          var b = seg.appendChild(el('button', o.value === cur ? 'on' : null, o.label));
-          b.onclick = function () {
-            [].forEach.call(seg.children, function (c) { c.classList.remove('on'); });
-            b.classList.add('on'); setValue(s, o.value);
-          };
-        });
-        break;
-      case 'range':
-        i = ctl.appendChild(el('input')); i.type = 'range';
-        i.min = s.min; i.max = s.max; i.step = s.step || 'any'; i.value = cur;
-        var out = ctl.appendChild(el('small', null, cur + (s.unit ? ' ' + s.unit : '')));
-        i.oninput = function () { out.textContent = i.value + (s.unit ? ' ' + s.unit : ''); setValue(s, i.value); };
-        break;
-      default:
-        i = ctl.appendChild(el('input')); i.type = s.type === 'number' ? 'number' : 'text'; i.value = cur;
-        i.style.flex = '1';
-        i.oninput = function () { setValue(s, i.value); };
-    }
-    if (s.desc) f.appendChild(el('small', null, s.desc));
-  }
-  function renderSettings(manifest, saved) {
-    values = {};
-    Object.keys(saved || {}).forEach(function (k) { values[k] = saved[k]; });
-    var box = $('settings'); box.textContent = '';
-    field(box, { key: 'channel', label: 'Twitch channel', type: 'text', default: '', desc: 'Real chat, subs, bits and raids from this channel.' });
-    var list = propertiesOf(manifest).filter(function (s) { return s && s.key; }).concat(SOUND);
-    grouped(list).forEach(function (g) {
-      if (g.name) box.appendChild(el('h3', null, g.name));
-      g.items.forEach(function (s) { field(box, s); });
-    });
-  }
+  };
 
   /* ---------- state ---------- */
   function refresh() {
@@ -352,19 +292,27 @@
       document.title = s.name + ' — Overlaify dev';
       renderIssues(s.check);
       renderActions(s.manifest && s.manifest.actions);
+      count('media', ((s.manifest && s.manifest.media) || []).length);
+      mediaPanel.load('local');
       // Rebuilding the form while someone types in it would steal focus; it only changes when the manifest does.
-      var sig = JSON.stringify(propertiesOf(s.manifest));
-      if (first || sig !== refresh.sig) renderSettings(s.manifest, s.settings);
+      var sig = JSON.stringify(s.manifest && s.manifest.properties);
+      if (first || sig !== refresh.sig) {
+        settings = Object.assign({}, s.settings || {});
+        if (first) $('channel').value = settings.channel || '';
+        renderFields();
+      }
       refresh.sig = sig;
-      presence(s);
+      setPresence(s);
       if (first) { loadFrame(); fit(); }
     });
   }
-  function presence(p) {
+  function setPresence(p) {
+    presence = { overlays: p.overlays || 0, obs: p.obs || 0 };
     var o = $('obs');
-    o.classList.toggle('on', p.overlays > 0);
-    // OBS's browser identifies itself; other copies are browser tabs opened at the OBS URL.
-    o.textContent = p.obs ? 'OBS: ' + p.obs + ' connected' : p.overlays ? 'Running in ' + p.overlays + ' browser tab' + (p.overlays > 1 ? 's' : '') : 'OBS: not connected';
+    o.classList.toggle('on', presence.obs > 0);
+    // OBS's browser identifies itself; other copies are browser tabs, this page's preview among them.
+    o.textContent = presence.obs ? 'OBS: ' + presence.obs + ' connected' : 'OBS: not connected';
+    paintStatus();
   }
 
   $('obsUrl').value = location.origin + '/overlay';
@@ -372,8 +320,8 @@
 
   var es = new EventSource('/events');
   // The preview reloads itself on 'reload'; the panels follow.
-  es.addEventListener('reload', function () { refresh(); });
-  es.addEventListener('presence', function (e) { presence(JSON.parse(e.data)); });
+  es.addEventListener('reload', function () { frameStatus = undefined; refresh(); });
+  es.addEventListener('presence', function (e) { setPresence(JSON.parse(e.data)); });
   es.addEventListener('acted', function (e) { var d = JSON.parse(e.data); if (!d.handled) toast('OBS copy has no handler for “' + d.name + '”'); });
   refresh();
 })();
